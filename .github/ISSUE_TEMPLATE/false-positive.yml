@@ -1,0 +1,69 @@
+name: False positive or missed finding
+description: Swag Scan flagged something that's fine, or stayed quiet about a real problem.
+title: "[Finding] "
+labels: ["false-positive"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        These reports tune the rules more than anything else. Thanks for sending one.
+        Please scrub anything private (names, hosts, keys) from the snippet before posting.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What went wrong?
+      options:
+        - False positive (flagged something that's fine)
+        - Missed finding (a real problem it didn't flag)
+        - Wrong severity (right finding, wrong level)
+    validations:
+      required: true
+  - type: dropdown
+    id: reviewer
+    attributes:
+      label: Which reviewer?
+      options:
+        - Analyst (Bug Hunter)
+        - Inspector (Code Sweeper)
+        - Security Guard (Security Auditor)
+        - Not sure / none (for a missed finding)
+    validations:
+      required: true
+  - type: input
+    id: rule
+    attributes:
+      label: Finding and rule ID
+      description: From the report, for example `SG-1 · SEC-101`. Leave blank for a missed finding.
+      placeholder: "SG-1 · SEC-101"
+  - type: dropdown
+    id: language
+    attributes:
+      label: Language
+      options:
+        - TypeScript
+        - JavaScript
+        - Python
+        - C#
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: diff
+    attributes:
+      label: Smallest diff that shows it
+      description: The changed lines (and a few around them) that triggered it, or that should have.
+      render: diff
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect instead?
+      description: Why it's fine, or what the real problem is and how bad it is.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Swag Scan version
+      description: From `/plugin` or the CHANGELOG, for example `0.10.1`.

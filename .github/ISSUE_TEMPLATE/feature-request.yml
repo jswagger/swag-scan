@@ -1,0 +1,36 @@
+name: Feature request
+description: A new rule, language, setting or improvement.
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: The situation you ran into, not the solution yet.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Swag Scan to do?
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - A new rule (Analyst, Inspector or Security Guard)
+        - Language support
+        - Report or live view
+        - Settings or commands
+        - Docs
+        - Other
+  - type: checkboxes
+    id: trust
+    attributes:
+      label: Trust rules
+      description: Swag Scan has no third-party dependencies, makes no network calls from its scripts and keeps its writes in `.swag-scan/`. See CONTRIBUTING.md.
+      options:
+        - label: This idea can work within those rules (or I've explained below why it can't).
