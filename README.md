@@ -116,30 +116,65 @@ Swag Scan flags potential issues in your changes. It doesn't certify code as saf
 
 Every command, read and write is listed in **[docs/TRANSPARENCY.md](docs/TRANSPARENCY.md)**, with a few one-line commands to check the claims yourself.
 
-## Install
+## Install and first run
 
 You need [Claude Code](https://claude.com/claude-code), Node 22 or 24, and git. There are no other dependencies.
 
+**1. Add the marketplace.**
+
 ```
 /plugin marketplace add jswagger/swag-scan
+```
+
+**2. Install the plugin.** Claude Code opens the plugin panel and asks for a scope. **Install for you** works in every repository.
+
+```
 /plugin install swag-scan@swag-scan
 ```
 
-Restart Claude Code after installing. The plugin is versioned (see [CHANGELOG.md](CHANGELOG.md); below 1.0 while in beta) and each merged pull request raises the version, so `/plugin marketplace update swag-scan` (or the plugin manager's update) picks up the latest fixes.
+**3. Restart Claude Code,** so the plugin loads.
 
-## Quick start
+```
+/exit
+```
 
-Check out the branch you want reviewed (committed, and ahead of the branch it will merge into), start Claude Code **inside that repository**, and run:
+**4. Go to the repository you want reviewed and start Claude Code there.** Check out the branch you want reviewed (committed, and ahead of the branch it will merge into), `cd` into the repository, run `claude`, and then run:
 
 ```
 /swag-scan:run
 ```
 
+**What you should see.** The terminal shows the scan summary, with a "Next:" line that names who reviews and who is skipped, and the live view opens in your browser. Then the reviewers run, and the report is saved to `.swag-scan/reports/<commit>/` as `report.md` and `report.html`.
+
 That is all the setup there is. With no config saved, Swag Scan uses the defaults: it detects the branch to compare against (`origin/HEAD`, `develop`, `main` or `master`, whichever exists), opens the live view and leaves auto-fix off, and the summary says so. A ticket is optional, so a run with no ticket is a normal run.
 
 Scripts scan first (no model, no edits). The Analyst, Inspector and Security Guard then review in parallel, for the ones that have leads. A reviewer with no leads is skipped, and the report says "no leads", never "clean". Reports are saved to `.swag-scan/reports/<commit>/` as `report.md` and `report.html`. You can also ask for one reviewer by name, for example `@agent-swag-scan:security-guard`.
 
-**With a ticket.** Add its ID, and the ticket's title, description and acceptance criteria are read as context for what the change is meant to do:
+### If something is wrong
+
+`swag-scan doctor` checks Node (22 or 24), git, the repository, the branch to compare against, the ticket folder and whether `.swag-scan/` is ignored, and tells you the next step for anything that is not right. Errors from a run say what to do in a sentence, and a run stops before it starts if Node or git is missing.
+
+### Update
+
+The plugin is versioned (see [CHANGELOG.md](CHANGELOG.md); below 1.0 while in beta) and each merged pull request raises the version, so `/plugin marketplace update swag-scan` (or the plugin manager's update) picks up the latest fixes.
+
+### Uninstall
+
+```
+/plugin uninstall swag-scan@swag-scan
+```
+
+In a session this opens the plugin panel to confirm. From a shell, the same thing is `claude plugin uninstall swag-scan@swag-scan`. To remove the marketplace too, run `/plugin marketplace remove swag-scan`.
+
+Swag Scan leaves a few things of its own behind. Delete them if you want a clean slate:
+
+- **`~/.swag-scan/`** in your home folder. It holds your saved config (`settings.json`), and exists only if you ran `/swag-scan:config`.
+- **`.swag-scan/`** in each repository you reviewed. It holds the reports, stored reviews and the live view.
+- **The `.swag-scan/` line in that repository's `.git/info/exclude`.** The first run added it so the folder stays out of `git status`, unless git already ignored the folder. The file is local to your clone and never committed.
+
+### Run with a ticket
+
+Add its ID, and the ticket's title, description and acceptance criteria are read as context for what the change is meant to do:
 
 ```
 /swag-scan:run ID-123
@@ -166,10 +201,6 @@ It asks a few quick questions and saves the answers in `~/.swag-scan/settings.js
 - `maxFileLines` (default `1000`): the Code Sweeper flags a changed file that is longer than this.
 
 One repository can use a different branch: `/swag-scan:config` asks whether a branch is for every repository or this one only, and `swag-scan config set targetBranch <branch> --this-repo` does the same from a shell.
-
-### If something is wrong
-
-`swag-scan doctor` checks Node (22 or 24), git, the repository, the branch to compare against, the ticket folder and whether `.swag-scan/` is ignored, and tells you the next step for anything that is not right. Errors from a run say what to do in a sentence, and a run stops before it starts if Node or git is missing.
 
 ## What a run costs
 

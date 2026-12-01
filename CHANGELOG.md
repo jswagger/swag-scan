@@ -2,6 +2,15 @@
 
 Swag Scan follows [semantic versioning](https://semver.org). It is in beta, so it stays below 1.0.0: a new feature or a change that renames or removes something raises the minor number (0.1.0 to 0.2.0), and a fix, docs or chore change raises the patch number (0.1.0 to 0.1.1). The version lives in `.claude-plugin/plugin.json`, and every pull request raises it and adds an entry here, newest first.
 
+## 0.9.4 - SS-118
+
+A clearer install section in the README. Nothing in the plugin itself changed.
+
+- **Install as four steps.** "Install" and "Quick start" are now one "Install and first run" section: add the marketplace, install the plugin, restart Claude Code, then go to your repository and run `/swag-scan:run`. Each step has one block to copy.
+- **What you should see.** The first-run step now says what appears: the scan summary, the live view, and where the report is saved.
+- **Uninstall.** A new section covers the `/plugin uninstall` command and the few things Swag Scan leaves behind: `~/.swag-scan/`, a repository's `.swag-scan/` folder, and the `.swag-scan/` line in its `.git/info/exclude`.
+- **"If something is wrong" moved up.** It now sits directly under the steps and leads with `swag-scan doctor`.
+
 ## 0.9.3 - SS-117
 
 A coverage table in the README. Nothing in the plugin itself changed.
