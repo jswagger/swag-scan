@@ -10,6 +10,7 @@ A clearer install section in the README. Nothing in the plugin itself changed.
 - **What you should see.** The first-run step now says what appears: the scan summary, the live view, and where the report is saved.
 - **Uninstall.** A new section covers the `/plugin uninstall` command and the few things Swag Scan leaves behind: `~/.swag-scan/`, a repository's `.swag-scan/` folder, and the `.swag-scan/` line in its `.git/info/exclude`.
 - **"If something is wrong" moved up.** It now sits directly under the steps and leads with `swag-scan doctor`.
+- **Emoji in the coverage table.** The "What it checks" table now uses ✅, ⚠️ and ❌ instead of the words Covered, Partial and Not covered, with a one-line key above it.
 
 ## 0.9.3 - SS-117
 

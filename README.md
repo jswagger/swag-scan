@@ -82,19 +82,19 @@ This is the report format, made by the report script from a demo repository. The
 
 ## What it checks
 
-Each reviewer reads only the files it can judge. This is what each one covers today.
+Each reviewer reads only the files it can judge. This is what each one covers today: ✅ covered, ⚠️ partly covered, ❌ not covered.
 
 | What changed | Analyst | Inspector | Security Guard |
 | --- | --- | --- | --- |
-| TypeScript | Covered | Covered | Covered |
-| JavaScript | Covered | Covered | Covered |
-| Python | Covered | Covered | Covered |
-| C# (`.cs`, `.cshtml`, `.razor`) | Partial | Covered | Covered |
-| Other languages (Go, Java, Ruby, SQL files and more) | Not covered | Not covered | Partial (secrets only) |
-| Config and infrastructure files (Dockerfile, Terraform, YAML, JSON, `appsettings.json`) | Not covered | Not covered | Partial |
-| Build and dependency files (`package.json`, `requirements*.txt`, `pyproject.toml`, `.csproj`) | Not covered | Not covered | Partial |
-| GitHub workflows, `.env` files and MCP config | Not covered | Not covered | Partial |
-| Secrets in any changed file | Not covered | Not covered | Covered |
+| TypeScript | ✅ | ✅ | ✅ |
+| JavaScript | ✅ | ✅ | ✅ |
+| Python | ✅ | ✅ | ✅ |
+| C# (`.cs`, `.cshtml`, `.razor`) | ⚠️ | ✅ | ✅ |
+| Other languages (Go, Java, Ruby, SQL files and more) | ❌ | ❌ | ⚠️ Secrets only |
+| Config and infrastructure files (Dockerfile, Terraform, YAML, JSON, `appsettings.json`) | ❌ | ❌ | ⚠️ |
+| Build and dependency files (`package.json`, `requirements*.txt`, `pyproject.toml`, `.csproj`) | ❌ | ❌ | ⚠️ |
+| GitHub workflows, `.env` files and MCP config | ❌ | ❌ | ⚠️ |
+| Secrets in any changed file | ❌ | ❌ | ✅ |
 
 Swag Scan flags potential issues in your changes. It doesn't certify code as safe; findings need human judgment.
 
