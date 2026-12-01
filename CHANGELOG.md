@@ -2,6 +2,14 @@
 
 Swag Scan follows [semantic versioning](https://semver.org). It is in beta, so it stays below 1.0.0: a new feature or a change that renames or removes something raises the minor number (0.1.0 to 0.2.0), and a fix, docs or chore change raises the patch number (0.1.0 to 0.1.1). The version lives in `.claude-plugin/plugin.json`, and every pull request raises it and adds an entry here, newest first.
 
+## 0.9.2 - SS-116
+
+A new README opening. Nothing in the plugin itself changed.
+
+- **Outcome-first tagline.** The README now opens with "Catch problems before your teammates do." and "Three reviewers. One diff. One actionable report.", then says the tool is a pre-pull-request review for Claude Code covering bugs, quality and security.
+- **Trust strip.** A one-line summary under the badges (no third-party code, no network from the scripts, auto-fix off by default) links to the "Built to be trusted" section. The trust claims themselves are unchanged.
+- **Shorter hero.** The long "Supported languages" paragraph moved, word for word, into a new "What it checks" section further down. The top of the README keeps one line that links to it.
+
 ## 0.9.1 - SS-122
 
 A guide for contributors and issue templates. Nothing in the plugin itself changed.
