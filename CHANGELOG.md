@@ -2,6 +2,13 @@
 
 Swag Scan follows [semantic versioning](https://semver.org). It is in beta, so it stays below 1.0.0: a new feature or a change that renames or removes something raises the minor number (0.1.0 to 0.2.0), and a fix, docs or chore change raises the patch number (0.1.0 to 0.1.1). The version lives in `.claude-plugin/plugin.json`, and every pull request raises it and adds an entry here, newest first.
 
+## 0.9.1 - SS-122
+
+A guide for contributors and issue templates. Nothing in the plugin itself changed.
+
+- **CONTRIBUTING.md.** The trust rules a change has to keep (no third-party code, no network, read-only git, writes in `.swag-scan/`), how to run the tests and keep the generated agent files in sync, branch and commit naming, the version and changelog rule, and step-by-step instructions for adding a scanner rule to any of the three tools.
+- **Issue templates.** Three forms: **False positive or missed finding** (asks for the reviewer, rule ID, language, the smallest diff and what you expected), **Bug report** (asks for `swag-scan doctor` output and your environment) and **Feature request**.
+
 ## 0.9.0 - SS-109
 
 User experience improvements, mostly for a first run in a new repository.
