@@ -82,7 +82,28 @@ This is the report format, made by the report script from a demo repository. The
 
 ## What it checks
 
-**Supported languages:** TypeScript, JavaScript, Python and C#. Files in any other language are listed as ⚪ Unchecked in the report, never as clean. A Dockerfile, Terraform, YAML, JSON and `appsettings.json` are not reviewed for bugs or configuration problems either. The Security Guard still scans every changed file for well-known secret formats, and reads build files (`package.json`, `requirements*.txt`, `pyproject.toml`, `.csproj`), GitHub workflow files, `.env` files and MCP config. If none of your changed files is in a supported language, the summary says so on its second line.
+Each reviewer reads only the files it can judge. This is what each one covers today.
+
+| What changed | Analyst | Inspector | Security Guard |
+| --- | --- | --- | --- |
+| TypeScript | Covered | Covered | Covered |
+| JavaScript | Covered | Covered | Covered |
+| Python | Covered | Covered | Covered |
+| C# (`.cs`, `.cshtml`, `.razor`) | Partial | Covered | Covered |
+| Other languages (Go, Java, Ruby, SQL files and more) | Not covered | Not covered | Partial (secrets only) |
+| Config and infrastructure files (Dockerfile, Terraform, YAML, JSON, `appsettings.json`) | Not covered | Not covered | Partial |
+| Build and dependency files (`package.json`, `requirements*.txt`, `pyproject.toml`, `.csproj`) | Not covered | Not covered | Partial |
+| GitHub workflows, `.env` files and MCP config | Not covered | Not covered | Partial |
+| Secrets in any changed file | Not covered | Not covered | Covered |
+
+Swag Scan flags potential issues in your changes. It doesn't certify code as safe; findings need human judgment.
+
+- **Other languages are never reported as clean.** Files in a language Swag Scan doesn't read are listed as ⚪ Unchecked in the report. If none of your changed files is in a supported language, the summary says so on its second line.
+- **Config and infrastructure files.** The Security Guard looks for wildcard or admin permissions, fail-open checks, services open to every address, public storage, privileged containers, encryption turned off, and password-like values. It does not review them for bugs or configuration mistakes beyond that. JSON and YAML are counted as data in the report's coverage line, not as ⚪ Unchecked, so this table is where to see that they are not reviewed for bugs.
+- **Build and dependency files.** The Security Guard flags new dependencies and install-time scripts. It makes no network calls, so it does not look up known advisories.
+- **Workflows, `.env` and MCP config.** For workflows it looks for risky triggers, untrusted input in `run:` steps, unpinned actions and broad write permissions. It also reads `.env` files and MCP config for secrets.
+- **Secrets.** Any changed file is scanned for well-known secret formats and password-like values, and the values are redacted in the report.
+- **C#.** The Analyst's script rules read `.cs` files, not Razor views (`.cshtml`, `.razor`). The Security Guard reads all three.
 
 ## Built to be trusted
 

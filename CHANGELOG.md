@@ -2,6 +2,13 @@
 
 Swag Scan follows [semantic versioning](https://semver.org). It is in beta, so it stays below 1.0.0: a new feature or a change that renames or removes something raises the minor number (0.1.0 to 0.2.0), and a fix, docs or chore change raises the patch number (0.1.0 to 0.1.1). The version lives in `.claude-plugin/plugin.json`, and every pull request raises it and adds an entry here, newest first.
 
+## 0.9.3 - SS-117
+
+A coverage table in the README. Nothing in the plugin itself changed.
+
+- **"What it checks" table.** It replaces the long "Supported languages" paragraph. For each kind of file it says whether the Analyst, Inspector and Security Guard cover it, partly cover it, or don't, checked against the scripts and rules on `main`.
+- **Plain limits.** Directly under the table: Swag Scan flags potential issues and does not certify code as safe. Notes explain what "Partial" means for config files, build files, workflows and secrets, and that other languages show as ⚪ Unchecked, never as clean.
+
 ## 0.9.2 - SS-116
 
 A new README opening. Nothing in the plugin itself changed.
