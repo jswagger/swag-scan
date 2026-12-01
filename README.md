@@ -4,7 +4,11 @@
 
 # Swag Scan
 
-**A pre-pull-request review for [Claude Code](https://claude.com/claude-code).** Three reviewers read your branch, only your change and never the whole repo, and hand back one short report of what needs your decision.
+**Catch problems before your teammates do.**
+
+Three reviewers. One diff. One actionable report.
+
+A pre-pull-request review for [Claude Code](https://claude.com/claude-code) that checks your change for bugs, quality problems and security issues. The reviewers read your branch, only your change and never the whole repo, and hand back one short report of what needs your decision.
 
 [![Tests](https://github.com/jswagger/swag-scan/actions/workflows/test.yml/badge.svg)](https://github.com/jswagger/swag-scan/actions/workflows/test.yml)
 ![Status: beta](https://img.shields.io/badge/status-beta-orange)
@@ -12,9 +16,11 @@
 ![Node 22 | 24](https://img.shields.io/badge/node-22%20%7C%2024-339933)
 ![Dependencies: 0](https://img.shields.io/badge/dependencies-0-brightgreen)
 
+No third-party code · No network from the scripts · Auto-fix off by default → [Built to be trusted](#built-to-be-trusted)
+
 > **Beta.** Swag Scan is still being tested on real projects and is not at 1.0. Expect rough edges, and expect behavior to change between updates. Findings are leads for a human to judge, not verdicts, and the report never says your code is "clean". [Open an issue](https://github.com/jswagger/swag-scan/issues) if something looks wrong.
 
-**Supported languages:** TypeScript, JavaScript, Python and C#. Files in any other language are listed as ⚪ Unchecked in the report, never as clean. A Dockerfile, Terraform, YAML, JSON and `appsettings.json` are not reviewed for bugs or configuration problems either. The Security Guard still scans every changed file for well-known secret formats, and reads build files (`package.json`, `requirements*.txt`, `pyproject.toml`, `.csproj`), GitHub workflow files, `.env` files and MCP config. If none of your changed files is in a supported language, the summary says so on its second line.
+TypeScript, JavaScript, Python, C# → [see what it checks](#what-it-checks)
 
 ## See it work
 
@@ -73,6 +79,10 @@ This is the report format, made by the report script from a demo repository. The
 | **Analyst** | Does it work, and did it break anything? | Bug Hunter | No |
 | **Inspector** | Was it built properly, with no loose ends? | Code Sweeper | Only with auto-fix on |
 | **Security Guard** | Is it safe to ship? | Security Auditor | No |
+
+## What it checks
+
+**Supported languages:** TypeScript, JavaScript, Python and C#. Files in any other language are listed as ⚪ Unchecked in the report, never as clean. A Dockerfile, Terraform, YAML, JSON and `appsettings.json` are not reviewed for bugs or configuration problems either. The Security Guard still scans every changed file for well-known secret formats, and reads build files (`package.json`, `requirements*.txt`, `pyproject.toml`, `.csproj`), GitHub workflow files, `.env` files and MCP config. If none of your changed files is in a supported language, the summary says so on its second line.
 
 ## Built to be trusted
 
