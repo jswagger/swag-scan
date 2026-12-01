@@ -13,8 +13,31 @@ Test Tailor: a new tool that judges whether the unit tests in your change are wo
 - **Python, JavaScript and TypeScript.** `pytest` and `unittest` tests, and `jest`, `vitest`, `mocha` and `node:test` tests. C# tests are listed as not judged yet.
 - **Extra leads from the outside review.** A test file that mocks the module it tests, and an assertion swapped for a weaker one in the same edit, are now leads. Deleted assertions and skipped tests were already Bug Hunter leads, so they are not repeated.
 - **Report only.** Test Tailor never edits or deletes a test, even with auto-fix on.
+- **README coverage table.** The "What it checks" table has two new rows for tests: Test Tailor judges TypeScript, JavaScript and Python tests, and C# tests are not judged yet.
 - **Moved out of Code Sweeper.** Test analysis is gone from Code Sweeper: `SWEEP-108`, `SWEEP-109` and `SWEEP-110` no longer exist, and neither does the `tests.removeLowValue` setting in its `config.json`. If you set that key, it is now ignored. Test Tailor's rules are `TT-101` to `TT-109` (see the reference).
 - **Not in this release.** Mutation testing (for example Stryker) would need a third-party dependency, so it is not included. C# test support is its own ticket.
+
+## 0.9.3 - SS-117
+
+A coverage table in the README. Nothing in the plugin itself changed.
+
+- **"What it checks" table.** It replaces the long "Supported languages" paragraph. For each kind of file it says whether the Analyst, Inspector and Security Guard cover it, partly cover it, or don't, checked against the scripts and rules on `main`.
+- **Plain limits.** Directly under the table: Swag Scan flags potential issues and does not certify code as safe. Notes explain what "Partial" means for config files, build files, workflows and secrets, and that other languages show as ⚪ Unchecked, never as clean.
+
+## 0.9.2 - SS-116
+
+A new README opening. Nothing in the plugin itself changed.
+
+- **Outcome-first tagline.** The README now opens with "Catch problems before your teammates do." and "Three reviewers. One diff. One actionable report.", then says the tool is a pre-pull-request review for Claude Code covering bugs, quality and security.
+- **Trust strip.** A one-line summary under the badges (no third-party code, no network from the scripts, auto-fix off by default) links to the "Built to be trusted" section. The trust claims themselves are unchanged.
+- **Shorter hero.** The long "Supported languages" paragraph moved, word for word, into a new "What it checks" section further down. The top of the README keeps one line that links to it.
+
+## 0.9.1 - SS-122
+
+A guide for contributors and issue templates. Nothing in the plugin itself changed.
+
+- **CONTRIBUTING.md.** The trust rules a change has to keep (no third-party code, no network, read-only git, writes in `.swag-scan/`), how to run the tests and keep the generated agent files in sync, branch and commit naming, the version and changelog rule, and step-by-step instructions for adding a scanner rule to any of the three tools.
+- **Issue templates.** Three forms: **False positive or missed finding** (asks for the reviewer, rule ID, language, the smallest diff and what you expected), **Bug report** (asks for `swag-scan doctor` output and your environment) and **Feature request**.
 
 ## 0.9.0 - SS-109
 
