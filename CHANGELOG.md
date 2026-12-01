@@ -2,7 +2,7 @@
 
 Swag Scan follows [semantic versioning](https://semver.org). It is in beta, so it stays below 1.0.0: a new feature or a change that renames or removes something raises the minor number (0.1.0 to 0.2.0), and a fix, docs or chore change raises the patch number (0.1.0 to 0.1.1). The version lives in `.claude-plugin/plugin.json`, and every pull request raises it and adds an entry here, newest first.
 
-## 0.10.1 - SS-122
+## 0.9.1 - SS-122
 
 A guide for contributors and issue templates. Nothing in the plugin itself changed.
 

@@ -66,4 +66,4 @@ body:
     id: version
     attributes:
       label: Swag Scan version
-      description: From `/plugin` or the CHANGELOG, for example `0.10.1`.
+      description: From `/plugin` or the CHANGELOG, for example `0.9.1`.
