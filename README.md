@@ -144,6 +144,8 @@ You need [Claude Code](https://claude.com/claude-code), Node 22 or 24, and git. 
 /swag-scan:run
 ```
 
+No setup needed. Swag Scan picks sensible defaults, and [`/swag-scan:config`](#change-the-defaults) is only for changing them later.
+
 **What you should see.** The terminal shows the scan summary, with a "Next:" line that names who reviews and who is skipped, and the live view opens in your browser. Then the reviewers run, and the report is saved to `.swag-scan/reports/<commit>/` as `report.md` and `report.html`.
 
 That is all the setup there is. With no config saved, Swag Scan uses the defaults: it detects the branch to compare against (`origin/HEAD`, `develop`, `main` or `master`, whichever exists), opens the live view and leaves auto-fix off, and the summary says so. A ticket is optional, so a run with no ticket is a normal run.
