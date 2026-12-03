@@ -9,6 +9,7 @@ const GUARD = {
   csharp: /(?:[=!]=\s*null\b|\bis\s+(?:not\s+)?null\b|\?\.|\?\?|ArgumentNullException|\bstring\.IsNullOrEmpty\b)/g,
 };
 GUARD.typescript = GUARD.javascript;
+GUARD.swift = /(?:\b(?:guard|if)\s+(?:let|var)\b|[=!]=\s*nil\b|\?\.|\?\?|\bprecondition\s*\(|\bisEmpty\b)/g;
 
 const AWAIT = /\bawait\b/g;
 const ERROR_HANDLING = {
@@ -17,17 +18,19 @@ const ERROR_HANDLING = {
   csharp: /(?:\btry\s*\{?\s*$|\bcatch\s*(?:\(|\{|$)|\bfinally\s*\{?\s*$)/g,
 };
 ERROR_HANDLING.typescript = ERROR_HANDLING.javascript;
-const ASSERTION = /(?:\bexpect\s*\(|\bassert\w*\s*[.(]|\bAssert\.|\.should\b|\bself\.assert\w+\s*\(|\bverify\w*\s*\()/g;
+ERROR_HANDLING.swift = /(?:\bdo\s*\{|\bcatch\b)/g;
+const ASSERTION = /(?:\bexpect\s*\(|\bassert\w*\s*[.(]|\bAssert\.|\.should\b|\bself\.assert\w+\s*\(|\bverify\w*\s*\(|\bXCT(?:Assert\w*|Fail|Unwrap)\s*\(|#(?:expect|require)\s*\()/g;
 const CLEANUP_COMMON = String.raw`\bremoveEventListener\b|\bclearInterval\b|\bclearTimeout\b|\bunsubscribe\b|\.off\s*\(|\.dispose\s*\(|\.disconnect\s*\(|\.abort\s*\(|\.cancel\s*\(|\.release\s*\(|\.terminate\s*\(|\.close\s*\(`;
 const CLEANUP_EXTRA = {
   csharp: String.raw`\bDispose(?:Async)?\s*\(|\busing\s*\(|\busing\s+var\b|-=\s*\w+`,
   python: String.raw`^\s*with\s+.+:\s*$`,
+  swift: String.raw`\bdefer\s*\{|\bremoveObserver\s*\(|\.invalidate\s*\(|\bdeinit\b|\bstopAccessingSecurityScopedResource\b|\bendBackgroundTask\b`,
 };
 const cleanupPattern = (language) => new RegExp([CLEANUP_COMMON, CLEANUP_EXTRA[language]].filter(Boolean).join('|'), 'gi');
-const CLEANUP = Object.fromEntries(['javascript', 'typescript', 'csharp', 'python'].map((language) => [language, cleanupPattern(language)]));
-const SETUP = /(?:\baddEventListener\b|\bsetInterval\b|\bsetTimeout\b|\bsubscribe\b|\.on\s*\(|\+=\s*\w+|\bnew\s+\w*(?:Stream|Connection|Client|Timer|Observer|Listener)\b)/i;
-const EARLY_EXIT = /(?:\b(?:if|elif|unless)\b.*\b(?:return|throw|raise|continue|break)\b|^\s*(?:return|throw|raise|continue|break)\b)/g;
-const TEST_DISABLED = /(?:\b(?:it|test|describe)\.(?:skip|only)\b|\bx(?:it|describe)\s*\(|\bf(?:it|describe)\s*\(|@pytest\.mark\.skip|@unittest\.skip|\[\s*Ignore\b|\[\s*(?:Fact|Theory)\s*\(\s*Skip\s*=|\bpytest\.skip\s*\()/;
+const CLEANUP = Object.fromEntries(['javascript', 'typescript', 'csharp', 'python', 'swift'].map((language) => [language, cleanupPattern(language)]));
+const SETUP = /(?:\baddEventListener\b|\bsetInterval\b|\bsetTimeout\b|\bsubscribe\b|\.on\s*\(|\+=\s*\w+|\bnew\s+\w*(?:Stream|Connection|Client|Timer|Observer|Listener)\b|\baddObserver\b|\bscheduledTimer\b|\.sink\s*\(|\bbeginBackgroundTask\b)/i;
+const EARLY_EXIT = /(?:\b(?:if|elif|unless|guard)\b.*\b(?:return|throw|raise|continue|break)\b|^\s*(?:return|throw|raise|continue|break)\b)/g;
+const TEST_DISABLED = /(?:\b(?:it|test|describe)\.(?:skip|only)\b|\bx(?:it|describe)\s*\(|\bf(?:it|describe)\s*\(|@pytest\.mark\.skip|@unittest\.skip|\[\s*Ignore\b|\[\s*(?:Fact|Theory)\s*\(\s*Skip\s*=|\bpytest\.skip\s*\(|\bXCTSkip\w*\s*\(|@(?:Test|Suite)\b.*\.disabled\b)/;
 
 const countMatches = (lines, pattern) => lines.reduce((sum, line) => {
   if (isCommentLine(line.text)) return sum;
@@ -243,18 +246,22 @@ function removedEarlyExit(hunk, fileChanges = []) {
 
 // --- BEHAVIOR_CHANGE_PAIR ---------------------------------------------------------------------
 
-const TOKEN = /(===|!==|==|!=|<=|>=|&&|\|\||\?\?|=>|[A-Za-z_$][\w$]*|\d+(?:\.\d+)?|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`[^`]*`|\S)/g;
+const TOKEN = /(===|!==|\.\.\.|\.\.<|==|!=|<=|>=|&&|\|\||\?\?|=>|[A-Za-z_$][\w$]*|\d+(?:\.\d+)?|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`[^`]*`|\S)/g;
 const COMPARISON = new Set(['<', '>', '<=', '>=', '==', '===', '!=', '!==']);
 const LOGICAL = new Set(['&&', '||', 'and', 'or']);
 const ARITHMETIC = new Set(['+', '-', '*', '/', '%']);
 const BOOLEAN = new Set(['true', 'false', 'True', 'False']);
 const NEGATION = new Set(['!', 'not']);
 const NUMBER = /^\d+(?:\.\d+)?$/;
+const RANGE = new Set(['...', '..<']);
+// Swift's postfix `!` (force unwrap) is not a negation: mark it so it cannot be paired as one.
+const swiftForceUnwrapToMarker = (text) => text.replace(/(?<=[\w)\]])!(?!=)/g, '\u0001');
 
 function tokenClass(token) {
   if (COMPARISON.has(token)) return 'comparison';
   if (LOGICAL.has(token)) return 'logical';
   if (ARITHMETIC.has(token)) return 'arithmetic';
+  if (RANGE.has(token)) return 'range';
   if (BOOLEAN.has(token)) return 'boolean';
   if (NUMBER.test(token)) return 'number';
   return undefined;
@@ -262,9 +269,10 @@ function tokenClass(token) {
 
 const tokenize = (text) => text.match(TOKEN) ?? [];
 
-function describeChange(removedText, addedText) {
-  const before = tokenize(removedText);
-  const after = tokenize(addedText);
+function describeChange(removedText, addedText, language) {
+  const prepare = language === 'swift' ? swiftForceUnwrapToMarker : (text) => text;
+  const before = tokenize(prepare(removedText));
+  const after = tokenize(prepare(addedText));
 
   if (before.length === after.length) {
     const diffs = before.map((token, index) => [token, after[index]]).filter(([a, b]) => a !== b);
@@ -286,13 +294,13 @@ function describeChange(removedText, addedText) {
 
 const VERSION_LINE = /\b(?:version|copyright|year)\b/i;
 
-function behaviorChangePairs(hunk) {
+function behaviorChangePairs(hunk, language) {
   if (hunk.removed.length === 0 || hunk.removed.length !== hunk.added.length) return [];
   const findings = [];
   hunk.removed.forEach((removed, index) => {
     const added = hunk.added[index];
     if (isCommentLine(removed.text) || isCommentLine(added.text) || VERSION_LINE.test(added.text)) return;
-    const change = describeChange(removed.text, added.text);
+    const change = describeChange(removed.text, added.text, language);
     if (!change) return;
     findings.push({
       rule: 'BEHAVIOR_CHANGE_PAIR',
@@ -324,6 +332,7 @@ const FUNCTION_PATTERNS = {
   csharp: [/^\s*(?:(?:public|private|protected|internal|static|virtual|override|async|sealed|abstract|partial|new)\s+)+[\w<>\[\],.?\s]+?\s+(\w+)\s*(?:<[^>]*>)?\s*\(([^)]*)\)/],
 };
 FUNCTION_PATTERNS.typescript = FUNCTION_PATTERNS.javascript;
+FUNCTION_PATTERNS.swift = [/^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:public|open|internal|fileprivate|private|static|class|final|override|mutating|nonmutating|nonisolated|convenience|required)\s+)*func\s+(\w+)\s*(?:<[^>]*>)?\s*\(([^)]*)\)/];
 
 const DECLARATION_PATTERNS = {
   javascript: [/^\s*export\s+(?:default\s+)?(?:abstract\s+)?(?:class|interface|type|enum|const|let|var)\s+(\w+)/],
@@ -331,6 +340,7 @@ const DECLARATION_PATTERNS = {
   csharp: [/^\s*(?:public|internal)\s+(?:(?:static|sealed|abstract|partial|readonly)\s+)*(?:class|interface|enum|struct|record)\s+(\w+)/],
 };
 DECLARATION_PATTERNS.typescript = DECLARATION_PATTERNS.javascript;
+DECLARATION_PATTERNS.swift = [/^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:public|open)\s+(?:(?:final|indirect)\s+)?(?:class|struct|enum|protocol|actor|typealias)\s+(\w+)/];
 
 const EXPORTED = /^\s*(?:export\b|public\b|internal\b|protected\b|(?:async\s+)?def\s+(?!_)|class\s+(?!_))/;
 
@@ -340,8 +350,12 @@ const RETURN_TYPE = {
   csharp: /^\s*(?:(?:public|private|protected|internal|static|virtual|override|async|sealed|abstract|partial|new)\s+)+([\w<>\[\],.?\s]+?)\s+\w+\s*(?:<[^>]*>)?\s*\(/,
 };
 RETURN_TYPE.typescript = RETURN_TYPE.javascript;
+RETURN_TYPE.swift = /\)\s*(?:async\s+)?(?:re)?(?:throws\s+)?->\s*([^{]+?)\s*(?:\{|\bwhere\b|$)/;
 
 const squash = (text) => text.replace(/\s+/g, '');
+
+// Swift has no `export`: only `public` and `open` declarations are visible outside the module.
+const isExported = (text, language) => (language === 'swift' ? /^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:public|open)\b/.test(text) : EXPORTED.test(text));
 
 export function parseSignature(text, language) {
   for (const pattern of FUNCTION_PATTERNS[language] ?? []) {
@@ -356,12 +370,13 @@ export function parseSignature(text, language) {
       params,
       returnType: returnType.replace(/^async/, ''),
       isAsync,
-      exported: EXPORTED.test(text),
+      ...(language === 'swift' ? { throws: /\)\s*(?:async\s+)?(?:re)?throws\b/.test(text) } : {}),
+      exported: isExported(text, language),
     };
   }
   for (const pattern of DECLARATION_PATTERNS[language] ?? []) {
     const match = text.match(pattern);
-    if (match) return { name: match[1], kind: 'declaration', params: '', returnType: '', isAsync: false, exported: language === 'python' ? !match[1].startsWith('_') : EXPORTED.test(text) };
+    if (match) return { name: match[1], kind: 'declaration', params: '', returnType: '', isAsync: false, exported: language === 'python' ? !match[1].startsWith('_') : isExported(text, language) };
   }
   return undefined;
 }
@@ -370,6 +385,7 @@ function describeSignatureChange(before, after) {
   const parts = [];
   if (before.params !== after.params) parts.push('parameters');
   if (before.isAsync !== after.isAsync) parts.push(after.isAsync ? 'now async' : 'no longer async');
+  if (before.throws !== after.throws) parts.push(after.throws ? 'now throws' : 'no longer throws');
   if (before.returnType !== after.returnType) parts.push('return type');
   return parts;
 }
@@ -411,7 +427,7 @@ function signatureChanges(hunk, language) {
 /** All regression rules for one non-trivial hunk. */
 export function analyzeHunk(hunk, { language, isTest, fileChanges = [] }) {
   if (isWholeDeclarationRemoval(hunk)) return signatureChanges(hunk, language);
-  const pairs = behaviorChangePairs(hunk);
+  const pairs = behaviorChangePairs(hunk, language);
   const pairedRemovedLines = new Set(pairs.map((finding) => finding.removedLine));
   // A pair finding is more specific than a guard/await/handler removal on the same line.
   const unpaired = (finding) => !pairedRemovedLines.has(finding.removedLine);
