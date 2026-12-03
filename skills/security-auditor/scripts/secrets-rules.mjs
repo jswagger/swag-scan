@@ -2,7 +2,7 @@
 // committed `.env` files, and literal credentials in MCP configuration. The value of a secret is never printed: the
 // evidence has it replaced, and the description names only the provider.
 
-import { createReporter } from './rule-helpers.mjs';
+import { createReporter, linesFor } from './rule-helpers.mjs';
 
 const PROVIDERS = [
   { name: 'Anthropic', pattern: /\bsk-ant-[A-Za-z0-9_-]{20,}/g },
@@ -27,6 +27,17 @@ const ENV_ASSIGNMENT = /^\s*(?:export\s+)?([A-Za-z_][\w.]*)\s*=\s*(.*?)\s*$/;
 const JSON_PAIR = /^\s*"([^"]+)"\s*:\s*"((?:[^"\\]|\\.)*)"\s*,?\s*$/;
 const ENV_REFERENCE = /^\$\{?[A-Za-z_]|^\$\{(?:env|input|secret)[:.]|^%[A-Za-z_]+%$|^\$\{\{|^\{\{/i;
 
+// SEC-604 (SS-128): Apple build settings and property lists. A Firebase GoogleService-Info.plist holds client
+// identifiers that ship in every app build and are restricted by bundle id, so it is not treated as a leaked secret.
+const FIREBASE_PLIST = /(?:^|\/)GoogleService-Info\.plist$/i;
+const XCCONFIG_FILE = /\.xcconfig$/i;
+const PLIST_FILE = /\.plist$/i;
+const XCCONFIG_ASSIGNMENT = /^\s*([A-Za-z_][\w]*(?:\[[^\]]*\])*)\s*=\s*(.*?)\s*$/;
+const PLIST_KEY = /<key>\s*([^<]+?)\s*<\/key>/;
+const PLIST_STRING = /<string>\s*([^<]*?)\s*<\/string>/;
+const APPLE_SETTING_REFERENCE = /^\$[({]|^\$\(inherited\)$/;
+const APPLE_SYSTEM_KEY = /^(?:NS|UI|CF|LS|LSApplication|ITS)[A-Z]/;
+
 const isPlaceholder = (value) => !value || PLACEHOLDER.test(value) || /^(.)\1{5,}$/.test(value);
 
 function redactAll(text, matches) {
@@ -36,7 +47,7 @@ function redactAll(text, matches) {
 }
 
 export function createSecretsRules() {
-  function analyze({ file }) {
+  function analyze({ file, sourceLines }) {
     const path = file.path.replaceAll('\\', '/');
     const { found, report } = createReporter();
     const added = (file.changes ?? []).filter((change) => change.side === 'added');
@@ -46,6 +57,7 @@ export function createSecretsRules() {
       const matches = [];
       for (const provider of PROVIDERS) {
         for (const match of change.text.matchAll(provider.pattern)) {
+          if (provider.name === 'Google API' && FIREBASE_PLIST.test(path)) continue;
           if (isPlaceholder(match[0].replace(/^sk-(?:ant-|proj-|svcacct-|admin-)?/, ''))) continue;
           matches.push({ value: match[0], label: `${provider.name} key`, provider, line: change.line });
         }
@@ -67,6 +79,33 @@ export function createSecretsRules() {
           if (value && !ENV_REFERENCE.test(value) && !isPlaceholder(value) && SECRET_NAME.test(assignment[1])) {
             report('SEC-602', change, `A real-looking value is set for ${assignment[1]} in a .env file that is part of the change; .env files hold secrets and should be in .gitignore, with a .env.example that has no values`, {
               evidence: `${assignment[1]}=[value redacted]`,
+            });
+          }
+        }
+      }
+
+      // SEC-604: literal secrets in Xcode .xcconfig files and in property lists.
+      if (XCCONFIG_FILE.test(path)) {
+        const assignment = XCCONFIG_ASSIGNMENT.exec(change.text.replace(/\s\/\/.*$/, ''));
+        if (assignment && !/^\s*\/\//.test(change.text)) {
+          const value = assignment[2].replace(/^['"]|['"]$/g, '');
+          if (value.length >= 8 && !/\s/.test(value) && !APPLE_SETTING_REFERENCE.test(value) && !isPlaceholder(value) && SECRET_NAME.test(assignment[1])) {
+            report('SEC-604', change, `A real-looking value is set for ${assignment[1]} in an .xcconfig file; build settings are committed and end up in the app bundle, so keep the value in an untracked xcconfig or a secret store and reference it as $(VAR)`, {
+              evidence: `${assignment[1]} = [value redacted]`,
+            });
+          }
+        }
+      }
+      if (PLIST_FILE.test(path) && !FIREBASE_PLIST.test(path)) {
+        const key = PLIST_KEY.exec(change.text);
+        if (key && !APPLE_SYSTEM_KEY.test(key[1]) && SECRET_NAME.test(key[1])) {
+          const { lines } = linesFor(file, sourceLines);
+          const value = PLIST_STRING.exec(change.text.slice(key.index + key[0].length))?.[1]
+            ?? PLIST_STRING.exec(lines[change.line] ?? '')?.[1];
+          if (value && value.length >= 8 && !/\s/.test(value) && !APPLE_SETTING_REFERENCE.test(value) && !isPlaceholder(value)) {
+            report('SEC-604', change, `The property list holds a literal value for ${key[1]}; plists ship inside the app bundle, so anyone with the app can read it. Fetch the secret at runtime or keep it out of the bundle`, {
+              evidence: `<key>${key[1]}</key> [value redacted]`,
+              confidence: 'lower',
             });
           }
         }
