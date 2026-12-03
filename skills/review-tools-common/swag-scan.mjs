@@ -37,7 +37,7 @@ export const AGENTS = [
   { id: 'security-guard', name: 'Security Guard', tool: 'security-auditor' },
 ];
 
-const SUPPORTED_LANGUAGES = 'TypeScript, JavaScript, Python, C#';
+const SUPPORTED_LANGUAGES = 'TypeScript, JavaScript, Python, C#, Swift';
 const TOOL_TITLES = { 'bug-hunter': 'Bug Hunter', 'code-sweeper': 'Code Sweeper', 'security-auditor': 'Security Auditor' };
 
 /** An expected failure: its message is shown to the user as is, never with a stack trace. */

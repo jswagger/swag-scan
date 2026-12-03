@@ -6,11 +6,12 @@ const SUPPORTED = [
   ['C#', /\.(?:cs|cshtml|razor)$/i],
   ['TypeScript', /\.[cm]?tsx?$/i],
   ['JavaScript', /\.[cm]?jsx?$/i],
+  ['Swift', /\.swift$/i],
 ];
 
 const KNOWN_UNSUPPORTED = {
   go: 'Go', rs: 'Rust', java: 'Java', kt: 'Kotlin', kts: 'Kotlin', scala: 'Scala', rb: 'Ruby', php: 'PHP',
-  swift: 'Swift', m: 'Objective-C', c: 'C', h: 'C/C++ header', cpp: 'C++', cc: 'C++', hpp: 'C++', dart: 'Dart',
+  m: 'Objective-C', c: 'C', h: 'C/C++ header', cpp: 'C++', cc: 'C++', hpp: 'C++', dart: 'Dart',
   sh: 'Shell', bash: 'Shell', zsh: 'Shell', ps1: 'PowerShell', sql: 'SQL', vue: 'Vue', svelte: 'Svelte',
   html: 'HTML', css: 'CSS', scss: 'SCSS', lua: 'Lua', r: 'R', pl: 'Perl', ex: 'Elixir', exs: 'Elixir',
   fs: 'F#', vb: 'Visual Basic', tf: 'Terraform', proto: 'Protobuf', graphql: 'GraphQL',
@@ -20,6 +21,8 @@ const KNOWN_UNSUPPORTED = {
 const NON_CODE = new Set([
   'md', 'markdown', 'txt', 'rst', 'json', 'yaml', 'yml', 'toml', 'xml', 'csv', 'tsv', 'ini', 'cfg', 'conf', 'lock',
   'svg', 'png', 'jpg', 'jpeg', 'gif', 'ico', 'webp', 'pdf', 'snap', 'map', 'log', 'env', 'config', 'gitignore',
+  // Apple project, interface and resource files (Info.plist, .xcconfig, storyboards, string catalogs, asset catalogs).
+  'plist', 'xcconfig', 'entitlements', 'pbxproj', 'storyboard', 'xib', 'strings', 'xcstrings', 'xcassets', 'resolved',
 ]);
 
 export const isNonCode = (path) => NON_CODE.has(path.slice(path.lastIndexOf('/') + 1).split('.').slice(1).pop()?.toLowerCase() ?? '');

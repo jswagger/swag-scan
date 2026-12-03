@@ -240,7 +240,7 @@ test('when no changed file is in a supported language, the summary says so in on
   const summary = runScan({ repo, base: 'main' });
   assert.equal(summary.noSupportedLanguage, true);
   const lines = summary.text.split('\n');
-  assert.match(lines[1], /^None of your changed files are in a language Swag Scan reviews \(TypeScript, JavaScript, Python, C#\), so no reviewer will run\.$/);
+  assert.match(lines[1], /^None of your changed files are in a language Swag Scan reviews \(TypeScript, JavaScript, Python, C#, Swift\), so no reviewer will run\.$/);
   assert.doesNotMatch(summary.text, /\nNext: /, 'no reviewer is announced');
   assert.match(summary.text, /Unchecked/, 'the coverage line still lists the files that were not read');
 });
