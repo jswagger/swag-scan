@@ -2,6 +2,16 @@
 
 Swag Scan follows [semantic versioning](https://semver.org). It is in beta, so it stays below 1.0.0: a new feature or a change that renames or removes something raises the minor number (0.1.0 to 0.2.0), and a fix, docs or chore change raises the patch number (0.1.0 to 0.1.1). The version lives in `.claude-plugin/plugin.json`, and every pull request raises it and adds an entry here, newest first.
 
+## 0.10.0 - SS-128
+
+Swift support for the Analyst and the Inspector. The Security Guard reads Swift files for secrets only; its Swift rules come in the next release.
+
+- **Swift is a supported language.** `.swift` files are reviewed instead of listed as ⚪ Unchecked, and the coverage line and the "no supported language" message name Swift. Objective-C stays ⚪ Unchecked. Apple project files (`Info.plist`, `.xcconfig`, entitlements, storyboards, string and asset catalogs, `Package.resolved`) count as data, so they no longer show up as unread code.
+- **Analyst.** The regression rules read Swift: a removed `guard let`, `if let`, `?.`, `??` or `nil` check; removed `await`, `do`/`catch`, `defer`, observer removal or `invalidate()`; a changed `func` contract, including `throws`; a one-token change such as `>` to `>=` or `..<` to `...`; and removed or disabled XCTest and Swift Testing checks (`XCTAssert*`, `XCTSkip*`, `#expect`, `#require`, `.disabled`). Only `public` and `open` declarations count as removed exports. A new `references/swift.md` checklist covers concurrency, retain cycles, SwiftUI view identity, `Codable` and persistence changes, and API availability.
+- **Inspector.** Three Swift rules. `SWEEP-113`: a new `!`, `try!` or `as!`, a `catch` that is empty or only prints, and (lower priority) a `try?` whose result is discarded; `@IBOutlet` and other implicitly unwrapped declarations and test files are skipped. `SWEEP-114`: a long `func`, `init`, `deinit` or computed property, including a SwiftUI `body`. `SWEEP-115`: a leftover `print`, `debugPrint`, `dump` or `NSLog`, and (lower priority) commented-out code; code inside `#if DEBUG`, `main.swift` and `Package.swift` are skipped.
+- **Config.** `Pods/`, `Carthage/`, `.build/`, `DerivedData/` and generated Swift (`*.generated.swift`, `*.pb.swift`) are excluded, and the Analyst and Inspector also skip `*.xcodeproj/`. `*Tests.swift`, `*Test.swift` and `Tests/` count as tests.
+- **Fixed.** In the Analyst, a line starting with a Swift macro or directive (`#expect`, `#if`, `#available`) is no longer treated as a `#` comment.
+
 ## 0.9.4 - SS-118
 
 A clearer install section in the README. Nothing in the plugin itself changed.
