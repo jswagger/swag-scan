@@ -2,9 +2,18 @@
 
 Swag Scan follows [semantic versioning](https://semver.org). It is in beta, so it stays below 1.0.0: a new feature or a change that renames or removes something raises the minor number (0.1.0 to 0.2.0), and a fix, docs or chore change raises the patch number (0.1.0 to 0.1.1). The version lives in `.claude-plugin/plugin.json`, and every pull request raises it and adds an entry here, newest first.
 
+## 0.11.0 - SS-128
+
+Swift support for the Security Guard. Swift is now reviewed by all three reviewers.
+
+- **Swift rules (`SW-601` to `SW-611`).** Secrets in `UserDefaults`, `@AppStorage`, `kSecAttrAccessibleAlways` and unprotected files; a `URLSession` delegate that trusts every certificate; App Transport Security switched off in a plist; secrets in `print`, `NSLog` and `privacy: .public` logs; `NSKeyedUnarchiver` without secure coding; SQL and `NSPredicate(format:)` built from strings; web view JavaScript or HTML built from variables; deep-link URLs loaded into a web view with no host check; weak hashes and ciphers; non-cryptographic random numbers for tokens; and a biometric prompt used as the only gate. Rules that need context are lower-confidence leads. The default `Logger` privacy and a delegate that evaluates the trust are not flagged.
+- **Secrets.** `.xcconfig` and `.plist` files are now read. New `SEC-604` flags a literal secret in an `.xcconfig` build setting (or, at lower confidence, a plist). `SEC-601` no longer reports the Google API key in a Firebase `GoogleService-Info.plist`, which ships in every build by design.
+- **Supply chain.** `SUP-606` now covers new `Package.swift`, Podfile and `project.pbxproj` dependencies. New `SUP-608` flags unpinned Swift packages and pods (a branch, a git source with no tag or commit, an `http://` URL). New `SUP-609` flags a new or changed run-script build phase in `project.pbxproj`. Nothing is downloaded: it only reads the changed files.
+- **Docs.** The README, the reference, the Security Guard instructions and the transparency page describe the Swift rules and the Apple files that are read.
+
 ## 0.10.0 - SS-128
 
-Swift support for the Analyst and the Inspector. The Security Guard reads Swift files for secrets only; its Swift rules come in the next release.
+Swift support for the Analyst and the Inspector. The Security Guard reads Swift files for secrets only; its Swift rules arrived in 0.11.0.
 
 - **Swift is a supported language.** `.swift` files are reviewed instead of listed as ⚪ Unchecked, and the coverage line and the "no supported language" message name Swift. Objective-C stays ⚪ Unchecked. Apple project files (`Info.plist`, `.xcconfig`, entitlements, storyboards, string and asset catalogs, `Package.resolved`) count as data, so they no longer show up as unread code.
 - **Analyst.** The regression rules read Swift: a removed `guard let`, `if let`, `?.`, `??` or `nil` check; removed `await`, `do`/`catch`, `defer`, observer removal or `invalidate()`; a changed `func` contract, including `throws`; a one-token change such as `>` to `>=` or `..<` to `...`; and removed or disabled XCTest and Swift Testing checks (`XCTAssert*`, `XCTSkip*`, `#expect`, `#require`, `.disabled`). Only `public` and `open` declarations count as removed exports. A new `references/swift.md` checklist covers concurrency, retain cycles, SwiftUI view identity, `Codable` and persistence changes, and API availability.

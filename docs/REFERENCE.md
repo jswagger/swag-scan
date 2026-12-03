@@ -201,7 +201,7 @@ Under Swag Scan, auto-fix is **off** by default: it follows the `autoFix` settin
 
 **What is not reviewed.** Languages other than TypeScript, JavaScript, Python, C# and Swift are listed as ⚪ Unchecked, and so is Objective-C. A Dockerfile, Terraform, general YAML and JSON, and `appsettings.json` get no bug, cleanup or configuration review. The Security Auditor does still look in every changed file for well-known secret formats, and it reads build files (`package.json`, `requirements*.txt`, `pyproject.toml`, `.csproj`), GitHub workflow files, `.env` files and MCP config for the rules in the changelog entries for 0.6 and 0.7.
 
-Scans JavaScript/TypeScript, Python, and C# by file, so language-specific heuristics only run on matching files. Swift files are counted as checked, but they get only the rules that run on any language (secrets and supply chain): there are no Swift-specific security rules yet, and the rule-families line says so. Python, C#, TypeScript and JavaScript files are read in full so a statement written over several lines, or built from several string pieces, is matched as one. `.mjs`, `.cjs`, `.mts` and `.cts` count as JavaScript or TypeScript, and `.cshtml` and `.razor` as C#. The scan coverage lists, for each language, which rule families ran and which have no rules (`coverage.ruleFamilies`), so an empty result is never read as "safe". Coverage is heuristic, not exhaustive.
+Scans JavaScript/TypeScript, Python, C# and Swift by file, so language-specific heuristics only run on matching files. Swift files get the `SW-601` to `SW-611` rules below on top of the rules that run on any language. Changed `.plist`, `.xcconfig` and `project.pbxproj` files are read too. Swift has no statement terminator, so each Swift rule reads one statement at a time (across open brackets and `.method` chains, up to ten lines). Python, C#, Swift, TypeScript and JavaScript files are read in full so a statement written over several lines, or built from several string pieces, is matched as one. `.mjs`, `.cjs`, `.mts` and `.cts` count as JavaScript or TypeScript, and `.cshtml` and `.razor` as C#. The scan coverage lists, for each language, which rule families ran and which have no rules (`coverage.ruleFamilies`), so an empty result is never read as "safe". Coverage is heuristic, not exhaustive.
 
 New in 0.7.0, supply chain, secrets, access control and error handling. `SUP` rules and the `SEC` rules run on changed files of any language; `ACC` and `ERR` rules need the real file and cover TypeScript, JavaScript and Python (C# already has `CS-610`, `CRIT-301` and `ARCH-404`). `PY-601`, `PY-602`, `PY-604`, `PY-607`, `PY-608` and `PY-609` also gained Python cases (`asyncio.create_subprocess_shell`, Django `.extra` and `RawSQL`, `ALLOWED_HOSTS = ['*']`, zip slip, `torch.load` without `weights_only=True`, `tempfile.mktemp`). The coverage line now counts 15 rule families, with "Supply chain and CI/CD" the new one.
 
@@ -212,11 +212,14 @@ New in 0.7.0, supply chain, secrets, access control and error handling. `SUP` ru
 | `SUP-603` | A `uses:` action not pinned to a 40-character commit SHA | Suspicious, lower confidence |
 | `SUP-604` | `permissions: write-all` | High Risk |
 | `SUP-605` | A new `preinstall`, `install` or `postinstall` script in `package.json` | High Risk |
-| `SUP-606` | A new dependency in `package.json`, `requirements*.txt`, `pyproject.toml` or a `.csproj` `PackageReference` (no advisory check: there is no network access) | Suspicious, lower confidence |
+| `SUP-606` | A new dependency in `package.json`, `requirements*.txt`, `pyproject.toml`, a `.csproj` `PackageReference`, a `Package.swift` `.package(url:)`, a Podfile `pod` or a `project.pbxproj` package reference (no advisory check: there is no network access) | Suspicious, lower confidence |
 | `SUP-607` | A new `.pth` file, or `setup.py` code that runs `exec`, `subprocess` or a network call | High Risk |
+| `SUP-608` | A Swift package or pod that is not pinned: a `branch:` or `.branch(...)`, a Podfile `:git` or `:branch` with no `:tag` or `:commit`, an `http://` package URL, `kind = branch` in `project.pbxproj` (a local `path:` is lower confidence) | High Risk (local path: lower confidence) |
+| `SUP-609` | A new or changed `shellScript` run-script build phase in `project.pbxproj` (default confidence when it uses `curl`, `wget`, `eval`, `base64` or a URL) | Suspicious, lower confidence (risky script: High Risk) |
 | `SEC-601` | A well-known provider key (Anthropic, OpenAI, GitHub, AWS, Slack, Stripe, Hugging Face, Google) or a private key block; the value is redacted in the report | High Risk (Stripe test keys: lower confidence) |
 | `SEC-602` | A literal secret value in a committed `.env` file (`.env.example` and similar templates are ignored) | High Risk |
 | `SEC-603` | A literal credential or bearer token in an MCP config file such as `.mcp.json` | High Risk |
+| `SEC-604` | A literal value for a secret-looking name in an `.xcconfig` file (`$(VAR)` references are fine), or in a `.plist` (lower confidence). `GoogleService-Info.plist` is skipped: Firebase client keys ship in every build | High Risk (plist: lower confidence) |
 | `ACC-601` | A new Express, Fastify, NestJS, FastAPI, Flask or Django REST route with no authentication marker nearby (TypeScript, JavaScript, Python) | Suspicious, lower confidence |
 | `ERR-601` | `.catch(() => {})`, a `catch` that is empty or only logs, bare `except:`, `except Exception` that carries on without logging | Suspicious, lower confidence |
 | `ERR-602` | An auth handler that lets the request through when its check fails (`next()`, `return true`, `call_next` in a `catch` or `except`) | Suspicious, lower confidence |
@@ -262,6 +265,22 @@ New in 0.5.0, C# rules. Each one is a lead for the model pass to verify, and con
 | `CS-608` | `Path.Combine` / `Path.Join` with request input | Suspicious, lower confidence |
 | `CS-609` | A fixed `machineKey`, or `enableViewStateMac="false"`, in `web.config` (the key is never printed) | High Risk |
 | `CS-610` | A new `[Http*]` action or `MapGet`/`MapPost`/... endpoint with no `[Authorize]`, `[AllowAnonymous]`, `RequireAuthorization` or authorized base class nearby | Suspicious, lower confidence |
+
+New in 0.11.0, Swift rules for the Security Guard (`.swift` files; `SW-603` also reads `.plist` files). Each one reads a whole statement, so a call written over several lines is matched as one. Rules that need context carry lower confidence. Empty `catch` blocks (`CRIT-301`) and hard-coded credentials (`CRIT-201`) already run on Swift and are not repeated.
+
+| Rule | Looks for | Reported as |
+| --- | --- | --- |
+| `SW-601` | A token, password or key saved to `UserDefaults` or `@AppStorage`; `kSecAttrAccessibleAlways`; file protection set to none; a secret written to a plain file (lower confidence) | High Risk |
+| `SW-602` | A `URLSession` delegate that answers `.useCredential` with `URLCredential(trust:)` and never evaluates the trust; Alamofire `DisabledTrustEvaluator` | High Risk |
+| `SW-603` | `NSAllowsArbitraryLoads` (and the web-content and media variants) set to true in a plist; `NSExceptionAllowsInsecureHTTPLoads` and TLS 1.0/1.1 exceptions (lower confidence) | High Risk |
+| `SW-604` | A secret-looking value in `print`, `debugPrint`, `dump` or `NSLog`, or logged with `privacy: .public`. The default `Logger` privacy is not flagged | High Risk |
+| `SW-605` | `NSKeyedUnarchiver.unarchiveObject(...)`, `unarchiveTopLevelObjectWithData` or `requiresSecureCoding = false` | High Risk |
+| `SW-606` | SQL (`SELECT`, `INSERT`, `UPDATE`, `DELETE`) or `NSPredicate(format:)` built with `\(...)` interpolation or `+` | High Risk |
+| `SW-607` | `evaluateJavaScript`, `loadHTMLString` or `WKUserScript(source:)` built from variables | Suspicious, lower confidence |
+| `SW-608` | A URL from a deep link, universal link or push payload loaded into a web view with no host or scheme check | Suspicious, lower confidence |
+| `SW-609` | DES, 3DES, RC2/RC4 or ECB mode; `Insecure.MD5`, `Insecure.SHA1`, `CC_MD5`, `CC_SHA1` (lower confidence) | High Risk / lower confidence |
+| `SW-610` | `arc4random`, `Int.random`, `randomElement` and similar used for something named token, nonce, key, salt, session or one-time code | Suspicious, lower confidence |
+| `SW-611` | `LAContext.evaluatePolicy` with no Keychain access-control flag anywhere in the file | Suspicious, lowest confidence |
 
 The existing rules also grew for C#: `CRIT-108` now covers `NetDataContractSerializer`, `LosFormatter`, `SoapFormatter` and `ObjectStateFormatter`; `CRIT-109` covers `TypeNameHandling.Auto`, `Objects` and `Arrays`; `CRIT-111` covers `ServerCertificateCustomValidationCallback` and `DangerousAcceptAnyServerCertificateValidator`; `CRIT-301` catches empty and console-only `catch` blocks over several lines; `ARCH-404` flags a catch in an auth handler that carries on; and `DATA-502` also matches LINQ filters such as `.Where(r => guids.Contains(r.ReportGuid))`.
 

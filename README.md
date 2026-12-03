@@ -90,7 +90,7 @@ Each reviewer reads only the files it can judge. This is what each one covers to
 | JavaScript | ✅ | ✅ | ✅ |
 | Python | ✅ | ✅ | ✅ |
 | C# (`.cs`, `.cshtml`, `.razor`) | ⚠️ | ✅ | ✅ |
-| Swift (`.swift`) | ✅ | ✅ | ⚠️ Secrets and build files only |
+| Swift (`.swift`) | ✅ | ✅ | ✅ |
 | Other languages (Go, Java, Ruby, SQL files and more) | ❌ | ❌ | ⚠️ Secrets only |
 | Config and infrastructure files (Dockerfile, Terraform, YAML, JSON, `appsettings.json`) | ❌ | ❌ | ⚠️ |
 | Build and dependency files (`package.json`, `requirements*.txt`, `pyproject.toml`, `.csproj`) | ❌ | ❌ | ⚠️ |
@@ -105,7 +105,7 @@ Swag Scan flags potential issues in your changes. It doesn't certify code as saf
 - **Workflows, `.env` and MCP config.** For workflows it looks for risky triggers, untrusted input in `run:` steps, unpinned actions and broad write permissions. It also reads `.env` files and MCP config for secrets.
 - **Secrets.** Any changed file is scanned for well-known secret formats and password-like values, and the values are redacted in the report.
 - **C#.** The Analyst's script rules read `.cs` files, not Razor views (`.cshtml`, `.razor`). The Security Guard reads all three.
-- **Swift.** The Analyst reads removed guards (`guard let`, `if let`, `?.`, `??`), `do`/`catch`, `defer`, `await`, changed `func` contracts (including `throws`) and removed or disabled XCTest and Swift Testing checks, and its checklist covers concurrency, retain cycles, SwiftUI and `Codable` changes. The Inspector adds new `!`, `try!` and `as!`, empty `catch` blocks, long functions and a long SwiftUI `body`, leftover `print` calls and commented-out code. The Security Guard has no Swift-specific rules yet: it checks Swift files for secrets only. Objective-C (`.m`) files are listed as ⚪ Unchecked.
+- **Swift.** The Analyst reads removed guards (`guard let`, `if let`, `?.`, `??`), `do`/`catch`, `defer`, `await`, changed `func` contracts (including `throws`) and removed or disabled XCTest and Swift Testing checks, and its checklist covers concurrency, retain cycles, SwiftUI and `Codable` changes. The Inspector adds new `!`, `try!` and `as!`, empty `catch` blocks, long functions and a long SwiftUI `body`, leftover `print` calls and commented-out code. The Security Guard adds Swift rules for secrets in `UserDefaults` and logs, certificate checks that trust every server, App Transport Security switched off in `Info.plist`, `NSKeyedUnarchiver` without secure coding, SQL and `NSPredicate` built from strings, web views fed from strings, weak hashes and ciphers, and a biometric prompt used as the only gate. It also reads `.xcconfig` and `.plist` files for secrets (a Firebase `GoogleService-Info.plist` is not treated as a leak) and `Package.swift`, `Podfile` and `project.pbxproj` for new or unpinned dependencies and run-script build phases. Objective-C (`.m`) files are listed as ⚪ Unchecked.
 
 ## Built to be trusted
 
