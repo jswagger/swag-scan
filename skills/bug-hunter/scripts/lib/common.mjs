@@ -114,6 +114,7 @@ export function languageForPath(path) {
   if (/\.cs$/i.test(path)) return 'csharp';
   if (/\.[cm]?tsx?$/i.test(path)) return 'typescript';
   if (/\.[cm]?jsx?$/i.test(path)) return 'javascript';
+  if (/\.swift$/i.test(path)) return 'swift';
   return undefined;
 }
 

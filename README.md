@@ -20,7 +20,7 @@ No third-party code · No network from the scripts · Auto-fix off by default �
 
 > **Beta.** Swag Scan is still being tested on real projects and is not at 1.0. Expect rough edges, and expect behavior to change between updates. Findings are leads for a human to judge, not verdicts, and the report never says your code is "clean". [Open an issue](https://github.com/jswagger/swag-scan/issues) if something looks wrong.
 
-TypeScript, JavaScript, Python, C# → [see what it checks](#what-it-checks)
+TypeScript, JavaScript, Python, C#, Swift → [see what it checks](#what-it-checks)
 
 ## See it work
 
@@ -90,6 +90,7 @@ Each reviewer reads only the files it can judge. This is what each one covers to
 | JavaScript | ✅ | ✅ | ✅ |
 | Python | ✅ | ✅ | ✅ |
 | C# (`.cs`, `.cshtml`, `.razor`) | ⚠️ | ✅ | ✅ |
+| Swift (`.swift`) | ✅ | ✅ | ⚠️ Secrets and build files only |
 | Other languages (Go, Java, Ruby, SQL files and more) | ❌ | ❌ | ⚠️ Secrets only |
 | Config and infrastructure files (Dockerfile, Terraform, YAML, JSON, `appsettings.json`) | ❌ | ❌ | ⚠️ |
 | Build and dependency files (`package.json`, `requirements*.txt`, `pyproject.toml`, `.csproj`) | ❌ | ❌ | ⚠️ |
@@ -99,11 +100,12 @@ Each reviewer reads only the files it can judge. This is what each one covers to
 Swag Scan flags potential issues in your changes. It doesn't certify code as safe; findings need human judgment.
 
 - **Other languages are never reported as clean.** Files in a language Swag Scan doesn't read are listed as ⚪ Unchecked in the report. If none of your changed files is in a supported language, the summary says so on its second line.
-- **Config and infrastructure files.** The Security Guard looks for wildcard or admin permissions, fail-open checks, services open to every address, public storage, privileged containers, encryption turned off, and password-like values. It does not review them for bugs or configuration mistakes beyond that. JSON and YAML are counted as data in the report's coverage line, not as ⚪ Unchecked, so this table is where to see that they are not reviewed for bugs.
+- **Config and infrastructure files.** The Security Guard looks for wildcard or admin permissions, fail-open checks, services open to every address, public storage, privileged containers, encryption turned off, and password-like values. It does not review them for bugs or configuration mistakes beyond that. JSON and YAML, and Apple project files such as `Info.plist` and `.xcconfig`, are counted as data in the report's coverage line, not as ⚪ Unchecked, so this table is where to see that they are not reviewed for bugs.
 - **Build and dependency files.** The Security Guard flags new dependencies and install-time scripts. It makes no network calls, so it does not look up known advisories.
 - **Workflows, `.env` and MCP config.** For workflows it looks for risky triggers, untrusted input in `run:` steps, unpinned actions and broad write permissions. It also reads `.env` files and MCP config for secrets.
 - **Secrets.** Any changed file is scanned for well-known secret formats and password-like values, and the values are redacted in the report.
 - **C#.** The Analyst's script rules read `.cs` files, not Razor views (`.cshtml`, `.razor`). The Security Guard reads all three.
+- **Swift.** The Analyst reads removed guards (`guard let`, `if let`, `?.`, `??`), `do`/`catch`, `defer`, `await`, changed `func` contracts (including `throws`) and removed or disabled XCTest and Swift Testing checks, and its checklist covers concurrency, retain cycles, SwiftUI and `Codable` changes. The Inspector adds new `!`, `try!` and `as!`, empty `catch` blocks, long functions and a long SwiftUI `body`, leftover `print` calls and commented-out code. The Security Guard has no Swift-specific rules yet: it checks Swift files for secrets only. Objective-C (`.m`) files are listed as ⚪ Unchecked.
 
 ## Built to be trusted
 

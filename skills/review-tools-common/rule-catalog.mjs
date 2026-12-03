@@ -3,9 +3,10 @@
 // so they are listed here. test/rule-catalog.test.mjs compares these lists with the rule IDs in each script's source,
 // so adding a rule without listing it here fails the tests.
 //
-// `languages` is omitted when a rule applies to every supported language (Python, C#, TypeScript, JavaScript).
+// `languages` is omitted when a rule applies to every supported language (Python, C#, TypeScript, JavaScript, Swift).
 
 const JS_TS = ['TypeScript', 'JavaScript'];
+const SWIFT = ['Swift'];
 
 export const RULE_CATALOG = {
   'bug-hunter': [
@@ -26,6 +27,9 @@ export const RULE_CATALOG = {
     { id: 'SWEEP-107', languages: JS_TS },
     { id: 'SWEEP-108' }, { id: 'SWEEP-109' }, { id: 'SWEEP-110' }, { id: 'SWEEP-111' },
     { id: 'SWEEP-112', languages: JS_TS },
+    { id: 'SWEEP-113', languages: SWIFT },
+    { id: 'SWEEP-114', languages: SWIFT },
+    { id: 'SWEEP-115', languages: SWIFT },
   ],
 };
 

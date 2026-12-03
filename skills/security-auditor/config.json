@@ -20,6 +20,12 @@
       "**/bin/**",
       "**/obj/**",
       "*.Designer.cs",
+      "**/Pods/**",
+      "**/Carthage/**",
+      "**/.build/**",
+      "**/DerivedData/**",
+      "*.generated.swift",
+      "*.pb.swift",
       "*.md",
       "*.tsbuildinfo",
       "*.snap"
@@ -29,9 +35,12 @@
       "patterns": [
         "*.test.*",
         "*.spec.*",
+        "*Tests.swift",
+        "*Test.swift",
         "**/__tests__/**",
         "**/test/**",
-        "**/tests/**"
+        "**/tests/**",
+        "**/Tests/**"
       ]
     },
     "projectStack": "backend",

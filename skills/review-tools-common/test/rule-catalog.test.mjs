@@ -25,6 +25,8 @@ test('rules are counted for the languages that were scanned', () => {
   assert.equal(rulesApplied('code-sweeper', { checked: { Python: 1, 'C#': 1, TypeScript: 1 } }), 12, 'a rule counts once, however many languages use it');
   assert.equal(rulesApplied('bug-hunter', { checked: { 'C#': 1 } }), 9);
   assert.equal(rulesApplied('bug-hunter', { checked: { JavaScript: 1 } }), 10);
+  assert.equal(rulesApplied('code-sweeper', { checked: { Swift: 1 } }), 12, 'Swift adds SWEEP-113 to 115 to the nine general rules');
+  assert.equal(rulesApplied('bug-hunter', { checked: { Swift: 1 } }), 9, 'MISSING_RELEASE is JS and TS only');
 });
 
 test('Security Auditor counts the distinct rule ids it reported in ruleFamilies', () => {

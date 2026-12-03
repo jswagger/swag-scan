@@ -8,7 +8,7 @@ const files = (...paths) => paths.map((path) => ({ path, changes: [] }));
 const scanner = (skill) => fileURLToPath(new URL(`../../${skill}/scripts/scan-patterns.mjs`, import.meta.url));
 const config = (skill) => fileURLToPath(new URL(`../../${skill}/config.json`, import.meta.url));
 
-test('supported languages are JS, TS, C# and Python; everything else is unsupported', () => {
+test('supported languages are JS, TS, C#, Python and Swift; everything else is unsupported', () => {
   assert.equal(supportedLanguage('a/b.py'), 'Python');
   assert.equal(supportedLanguage('Service.cs'), 'C#');
   assert.equal(supportedLanguage('x.tsx'), 'TypeScript');
@@ -19,6 +19,10 @@ test('supported languages are JS, TS, C# and Python; everything else is unsuppor
   assert.equal(supportedLanguage('Views/Admin.cshtml'), 'C#');
   assert.equal(supportedLanguage('Pages/Admin.razor'), 'C#');
   assert.equal(supportedLanguage('main.go'), undefined);
+  assert.equal(supportedLanguage('Sources/App/Feed.swift'), 'Swift');
+  assert.equal(supportedLanguage('Package.swift'), 'Swift');
+  assert.equal(supportedLanguage('Legacy/Feed.m'), undefined, 'Objective-C is not read');
+  assert.equal(unsupportedLanguage('Legacy/Feed.m'), 'Objective-C');
   assert.equal(unsupportedLanguage('src/main.go'), 'Go');
   assert.equal(unsupportedLanguage('weird.xyz'), '.xyz');
   assert.equal(unsupportedLanguage('Makefile'), 'Makefile');
@@ -85,4 +89,14 @@ test('the Bug Hunter report shows an Unchecked section and the coverage line', a
   assert.match(markdown, /Coverage: Checked: JavaScript \(1 file\) · ⚪ Unchecked: 1 file in Go/);
   assert.match(markdown, /## ⚪ Unchecked\n\n- `main\.go` \(Go\): not reviewed/);
   assert(markdown.indexOf('⚪ Unchecked\n') < markdown.indexOf('## 🟢 Clean'));
+});
+
+test('Apple project, interface and resource files are not source code, so they are never Unchecked', () => {
+  for (const path of ['App/Info.plist', 'Config/Debug.xcconfig', 'App/App.entitlements', 'App.xcodeproj/project.pbxproj', 'Base.lproj/Main.storyboard', 'Views/Login.xib', 'Localizable.strings', 'Localizable.xcstrings', 'Assets.xcassets', 'Package.resolved']) {
+    assert.equal(isNonCode(path), true, path);
+  }
+  const coverage = summarizeCoverage(files('Feed.swift', 'Legacy/Feed.m', 'Info.plist', 'Debug.xcconfig'));
+  assert.deepEqual(coverage.checked, { Swift: 1 });
+  assert.deepEqual(coverage.unchecked.map((file) => `${file.path}:${file.language}`), ['Legacy/Feed.m:Objective-C']);
+  assert.equal(coverage.nonCode, 2);
 });

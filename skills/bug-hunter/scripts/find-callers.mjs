@@ -18,6 +18,7 @@ const PATHSPECS = {
   javascript: ['*.js', '*.jsx', '*.mjs', '*.cjs', '*.ts', '*.tsx', '*.mts', '*.cts'],
   python: ['*.py'],
   csharp: ['*.cs'],
+  swift: ['*.swift'],
 };
 PATHSPECS.typescript = PATHSPECS.javascript;
 

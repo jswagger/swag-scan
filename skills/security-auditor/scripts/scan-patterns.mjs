@@ -32,6 +32,7 @@ function languageForPath(path) {
   if (/\.(?:cs|cshtml|razor)$/i.test(path)) return 'csharp';
   if (/\.(?:[cm]?ts|tsx)$/i.test(path)) return 'typescript';
   if (/\.(?:[cm]?js|jsx)$/i.test(path)) return 'javascript';
+  if (/\.swift$/i.test(path)) return 'swift';
   return undefined;
 }
 
@@ -615,7 +616,7 @@ function ruleCounts(language) {
   return { ran: ids.size, matched: matched.size, matchedNothing: ids.size - matched.size };
 }
 
-const languageNames = { python: 'Python', csharp: 'C#', typescript: 'TypeScript', javascript: 'JavaScript' };
+const languageNames = { python: 'Python', csharp: 'C#', typescript: 'TypeScript', javascript: 'JavaScript', swift: 'Swift' };
 const filesByLanguage = new Map();
 for (const file of scannedFiles) {
   const language = languageForPath(file.path);
