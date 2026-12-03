@@ -11,6 +11,9 @@ const PACKAGE_JSON = /(?:^|\/)package\.json$/i;
 const REQUIREMENTS = /(?:^|\/)requirements[^/]*\.(?:txt|in)$/i;
 const PYPROJECT = /(?:^|\/)pyproject\.toml$/i;
 const CSPROJ = /\.(?:cs|vb|fs)proj$|(?:^|\/)Directory\.Packages\.props$/i;
+const PACKAGE_SWIFT = /(?:^|\/)Package\.swift$/i;
+const PODFILE = /(?:^|\/)Podfile$/i;
+const PBXPROJ = /\.pbxproj$/i;
 const PTH_FILE = /\.pth$/i;
 const SETUP_PY = /(?:^|\/)setup\.py$/i;
 
@@ -31,6 +34,17 @@ const PYPROJECT_REQUIREMENT = /^\s*['"]([A-Za-z0-9][\w.-]*)(?:\[[^\]]*\])?\s*(?:
 const POETRY_DEP = /^\s*([A-Za-z0-9][\w.-]*)\s*=\s*(?:['"{])/;
 const PACKAGE_REFERENCE = /<PackageReference\b[^>]*\bInclude\s*=\s*"([^"]+)"|<PackageVersion\b[^>]*\bInclude\s*=\s*"([^"]+)"/i;
 
+const SWIFT_PACKAGE_URL = /\.package\s*\(\s*(?:name\s*:\s*"[^"]*"\s*,\s*)?url\s*:\s*"([^"]+)"/;
+const SWIFT_PACKAGE_URL_CONTINUED = /^\s*(?:name\s*:\s*"[^"]*"\s*,\s*)?url\s*:\s*"([^"]+)"/;
+const SWIFT_BRANCH = /\bbranch\s*:\s*"([^"]+)"|\.branch\s*\(\s*"([^"]+)"/;
+const SWIFT_LOCAL_PATH = /\.package\s*\(\s*(?:name\s*:\s*"[^"]*"\s*,\s*)?path\s*:/;
+const POD_LINE = /^\s*pod\s+['"]([^'"]+)['"]/;
+const POD_REMOTE = /:(?:git|branch|path|podspec)\s*=>|\b(?:git|branch|path|podspec):\s*['"]/;
+const POD_PINNED = /:(?:commit|tag)\s*=>|\b(?:commit|tag):\s*['"]/;
+const PBX_REPOSITORY = /\brepositoryURL\s*=\s*"([^"]+)"/;
+const PBX_BRANCH_KIND = /\bkind\s*=\s*branch\s*;/;
+const PBX_SHELL_SCRIPT = /\bshellScript\s*=/;
+const PBX_RISKY_SCRIPT = /\b(?:curl|wget|eval|base64|nc|ssh)\b|https?:\/\/|\|\s*(?:ba|z)?sh\b/i;
 const isRun = (line) => /^\s*-?\s*run\s*:/.test(line);
 
 /** Lines (0-based) of every `run:` step body in a workflow, so `${{ }}` inside them can be told from `${{ }}` in `with:`. */
@@ -154,6 +168,61 @@ export function createSupplyChainRules() {
         const reference = PACKAGE_REFERENCE.exec(change.text);
         if (reference) {
           report('SUP-606', change, `New NuGet package ${reference[1] ?? reference[2]}; check that it is the intended package, maintained and needed. This is a review lead, not a finding`, LOWER);
+        }
+      }
+    }
+
+    // SS-128: Swift Package Manager, CocoaPods and Xcode project files.
+    if (PACKAGE_SWIFT.test(path)) {
+      for (const change of added) {
+        if (/^\s*\/\//.test(change.text)) continue;
+        const previous = hasSource ? (lines[change.line - 2] ?? '') : '';
+        const dependency = SWIFT_PACKAGE_URL.exec(change.text)
+          ?? (/\.package\s*\(\s*$/.test(previous) ? SWIFT_PACKAGE_URL_CONTINUED.exec(change.text) : null);
+        if (dependency) {
+          report('SUP-606', change, `New Swift package dependency ${dependency[1]}; check that it is the intended repository, maintained and needed. This is a review lead, not a finding`, LOWER);
+          if (/^http:\/\//i.test(dependency[1])) {
+            report('SUP-608', change, `The Swift package ${dependency[1]} is fetched over plain HTTP, so the source can be swapped in transit; use https`);
+          }
+        }
+        const branch = SWIFT_BRANCH.exec(change.text);
+        if (branch) {
+          report('SUP-608', change, `The dependency follows the branch "${branch[1] ?? branch[2]}", so each build can pull different, unreviewed code; pin a version (from:, exact:) or a revision`);
+        }
+        if (SWIFT_LOCAL_PATH.test(change.text)) {
+          report('SUP-608', change, 'A Swift package is taken from a local path, which is not versioned or reviewed with this change; confirm it is meant to be committed', LOWER);
+        }
+      }
+    }
+
+    if (PODFILE.test(path)) {
+      for (const change of added) {
+        const pod = POD_LINE.exec(change.text);
+        if (!pod) continue;
+        report('SUP-606', change, `New CocoaPods dependency ${pod[1]}; check that it is the intended pod, maintained and needed. This is a review lead, not a finding`, LOWER);
+        if (POD_REMOTE.test(change.text) && !POD_PINNED.test(change.text)) {
+          const local = /:path\s*=>|\bpath:\s*['"]/.test(change.text);
+          report('SUP-608', change, local
+            ? `The pod ${pod[1]} is taken from a local path, which is not versioned or reviewed with this change; confirm it is meant to be committed`
+            : `The pod ${pod[1]} comes straight from a git source or branch with no tag or commit, so builds can pull different, unreviewed code; pin a :tag or :commit`, local ? LOWER : {});
+        }
+      }
+    }
+
+    if (PBXPROJ.test(path)) {
+      for (const change of added) {
+        if (PBX_SHELL_SCRIPT.test(change.text)) {
+          const risky = PBX_RISKY_SCRIPT.test(change.text);
+          report('SUP-609', change, risky
+            ? 'A run-script build phase was added or changed and it downloads, decodes or evaluates something; it runs on every build with the developer\'s permissions. Read the script before building'
+            : 'A run-script build phase was added or changed; it runs on every build (including CI) with the developer\'s permissions. Confirm the script is expected', risky ? {} : LOWER);
+        }
+        const repository = PBX_REPOSITORY.exec(change.text);
+        if (repository) {
+          report('SUP-606', change, `New Swift package reference ${repository[1]}; check that it is the intended repository, maintained and needed. This is a review lead, not a finding`, LOWER);
+        }
+        if (PBX_BRANCH_KIND.test(change.text)) {
+          report('SUP-608', change, 'A Swift package is set to follow a branch, so each build can pull different, unreviewed code; pin a version or a revision');
         }
       }
     }

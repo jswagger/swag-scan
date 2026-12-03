@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { renderCoverageLine, summarizeCoverage } from '../../review-tools-common/coverage.mjs';
 import { createFileFilters } from '../../review-tools-common/file-filters.mjs';
 import { createCSharpRules } from './csharp-rules.mjs';
+import { createSwiftRules } from './swift-rules.mjs';
 import { createTypeScriptRules } from './typescript-rules.mjs';
 import { createPythonRules } from './python-rules.mjs';
 import { createSupplyChainRules } from './supply-chain-rules.mjs';
@@ -21,6 +22,7 @@ const config = JSON.parse(readFileSync(configPath, 'utf8'));
 const { isExcluded, isTestFile, isReadOnlyPath, isPromptFile } = createFileFilters(config.scan);
 const dataAndLlm = createDataAndLlmRules(config.scan);
 const csharpRules = createCSharpRules(config.scan);
+const swiftRules = createSwiftRules();
 const typescriptRules = createTypeScriptRules();
 const pythonRules = createPythonRules();
 const supplyChainRules = createSupplyChainRules();
@@ -250,7 +252,7 @@ function addCandidate(candidate) {
   candidates.push(candidate);
 }
 
-const CONFIG_FILE_PATTERN = /\.(?:tf|tfvars|hcl|ya?ml|json|toml|ini|cfg|conf|properties|bicep|sql|env|xml|config)$/i;
+const CONFIG_FILE_PATTERN = /\.(?:tf|tfvars|hcl|ya?ml|json|toml|ini|cfg|conf|properties|bicep|sql|env|xml|config|plist|xcconfig|pbxproj)$/i;
 
 /** When the file cannot be read, rebuild statements from the runs of consecutive added lines in the diff. */
 function statementsFromDiff(file, language) {
@@ -493,7 +495,7 @@ for (const file of report.files) {
 
   addStatementCandidates(file, language, statements, testFile);
 
-  for (const rules of [csharpRules, typescriptRules, pythonRules, accessAndErrorRules, supplyChainRules, secretsRules]) {
+  for (const rules of [csharpRules, swiftRules, typescriptRules, pythonRules, accessAndErrorRules, supplyChainRules, secretsRules]) {
     for (const found of rules.analyze({ file, language, sourceLines })) {
       addCandidate({
         ...found,
@@ -551,6 +553,17 @@ const extraRuleFamilies = [
   { id: 'CS-608', family: 'Injection (SQL, command, HTML)', languages: ['csharp'] },
   { id: 'CS-609', family: 'Cryptography and randomness', languages: ['csharp'] },
   { id: 'CS-610', family: 'Authorization', languages: ['csharp'] },
+  { id: 'SW-601', family: 'Secrets', languages: ['swift'] },
+  { id: 'SW-602', family: 'TLS verification', languages: ['swift'] },
+  { id: 'SW-603', family: 'TLS verification', languages: ['swift'] },
+  { id: 'SW-604', family: 'Error handling and logging', languages: ['swift'] },
+  { id: 'SW-605', family: 'Unsafe deserialization', languages: ['swift'] },
+  { id: 'SW-606', family: 'Injection (SQL, command, HTML)', languages: ['swift'] },
+  { id: 'SW-607', family: 'Injection (SQL, command, HTML)', languages: ['swift'] },
+  { id: 'SW-608', family: 'Input validation', languages: ['swift'] },
+  { id: 'SW-609', family: 'Cryptography and randomness', languages: ['swift'] },
+  { id: 'SW-610', family: 'Cryptography and randomness', languages: ['swift'] },
+  { id: 'SW-611', family: 'Authorization', languages: ['swift'] },
   { id: 'TS-601', family: 'TLS verification', languages: ['typescript', 'javascript'] },
   { id: 'TS-602', family: 'Injection (SQL, command, HTML)', languages: ['typescript', 'javascript'] },
   { id: 'TS-603', family: 'Code and command execution', languages: ['typescript', 'javascript'] },
@@ -579,9 +592,12 @@ const extraRuleFamilies = [
   { id: 'SUP-605', family: 'Supply chain and CI/CD' },
   { id: 'SUP-606', family: 'Supply chain and CI/CD' },
   { id: 'SUP-607', family: 'Supply chain and CI/CD' },
+  { id: 'SUP-608', family: 'Supply chain and CI/CD' },
+  { id: 'SUP-609', family: 'Supply chain and CI/CD' },
   { id: 'SEC-601', family: 'Secrets' },
   { id: 'SEC-602', family: 'Secrets' },
   { id: 'SEC-603', family: 'Secrets' },
+  { id: 'SEC-604', family: 'Secrets' },
   { id: 'ACC-601', family: 'Authorization', languages: ['python', 'typescript', 'javascript'] },
   { id: 'ERR-601', family: 'Error handling and logging', languages: ['python', 'typescript', 'javascript'] },
   { id: 'ERR-602', family: 'Authorization', languages: ['python', 'typescript', 'javascript'] },
