@@ -139,3 +139,56 @@ export function findLongJsFunctions(lines, addedLines, maxLines, minChanged = 1)
   });
   return found;
 }
+
+// --- Swift ------------------------------------------------------------------------------------
+// Same approach as above for Swift: `func`, `init`, `deinit` and computed properties (including a SwiftUI `body`).
+// Closures are not measured: they have no name or keyword to anchor on, so a heuristic would guess.
+
+const SWIFT_MODIFIERS = String.raw`(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:public|open|internal|fileprivate|private|static|class|final|override|mutating|nonmutating|nonisolated|convenience|required|lazy)\s+)*`;
+const SWIFT_FUNCTION = new RegExp(
+  String.raw`^\s*${SWIFT_MODIFIERS}(?:func\s+([^\s(<]+)|(init)\s*[?!]?\s*[(<]|(deinit)\s*\{|var\s+(\w+)\s*:\s*[^=]+\{\s*$)`,
+);
+// Between the start of a declaration and its `{`, another declaration keyword means the first one has no body
+// (a protocol requirement, an abstract stub), so the `{` belongs to something else.
+const SWIFT_NEXT_DECLARATION = /\b(?:func|var|let|init|subscript|case|struct|class|enum|protocol|extension|actor)\b/;
+
+function findSwiftBodyStart(lines, start) {
+  let parens = 0;
+  let open = null;
+  let text = '';
+  walkCode(lines, start, (char, _next, line, col) => {
+    if (line > start.line + MAX_SIGNATURE_LINES) return { stop: true };
+    if (char === '(' || char === '[') parens += 1;
+    else if (char === ')' || char === ']') parens -= 1;
+    else if (parens === 0 && char === '{') { open = { line, col }; return { stop: true }; }
+    text += char;
+    return null;
+  });
+  if (!open) return null;
+  // `text` starts at the declaration keyword; skip that first word before looking for a second declaration.
+  return SWIFT_NEXT_DECLARATION.test(text.replace(/^\s*\w+/, '')) ? null : open;
+}
+
+/**
+ * @param {string[]} lines      Source lines of the changed Swift file.
+ * @param {Set<number>} addedLines  One-based line numbers added in this diff.
+ * @param {number} maxLines     Longest allowed body, in nonblank non-comment lines.
+ * @param {number} [minChanged]  A function that already existed is reported only when this many of its lines were added.
+ * @returns {{ name: string, line: number, bodyLines: number, signature: string }[]}
+ */
+export function findLongSwiftFunctions(lines, addedLines, maxLines, minChanged = 1) {
+  const found = [];
+  lines.forEach((text, lineIndex) => {
+    const match = SWIFT_FUNCTION.exec(text);
+    if (!match) return;
+    const name = match[1] ?? match[2] ?? match[3] ?? match[4];
+    const keyword = text.search(/\b(?:func|init|deinit|var)\b/);
+    const open = findSwiftBodyStart(lines, { line: lineIndex, col: keyword });
+    const endLine = open && findBlockEnd(lines, open);
+    if (endLine === null || endLine === undefined) return;
+    const bodyLines = countBodyLines(lines, open, endLine);
+    if (bodyLines <= maxLines || !changedWithin(addedLines, lineIndex + 1, endLine + 1, minChanged)) return;
+    found.push({ name, line: lineIndex + 1, bodyLines, signature: text.trim() });
+  });
+  return found;
+}
