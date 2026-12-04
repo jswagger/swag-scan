@@ -48,6 +48,32 @@ test('collector parses added, modified, and deleted Git paths', (context) => {
   assert.deepEqual(files.get('delete.py').changes.map((change) => change.side), ['removed']);
 });
 
+test('every change carries the number of its hunk, counted again from 1 in each file', (context) => {
+  const directory = mkdtempSync(join(tmpdir(), 'collect-diff-'));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+
+  git(directory, ['init', '-q']);
+  git(directory, ['config', 'user.name', 'Code Review Tests']);
+  git(directory, ['config', 'user.email', 'code-review-tests@example.invalid']);
+  const lines = (marker) => Array.from({ length: 12 }, (_, index) => `line${index + 1}${marker.includes(index + 1) ? '-changed' : ''}`).join('\n') + '\n';
+  writeFileSync(join(directory, 'a.py'), lines([]));
+  writeFileSync(join(directory, 'b.py'), lines([]));
+  git(directory, ['add', '-A']);
+  git(directory, ['commit', '-qm', 'baseline']);
+
+  writeFileSync(join(directory, 'a.py'), lines([2, 10]));
+  writeFileSync(join(directory, 'b.py'), lines([6]));
+  git(directory, ['add', '-A']);
+
+  const result = spawnSync(process.execPath, [collectorPath, '--config', configPath, 'HEAD'], { cwd: directory, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+
+  const files = new Map(JSON.parse(result.stdout).files.map((file) => [file.path, file]));
+  const hunks = (path) => files.get(path).changes.map((change) => `${change.side}:${change.line}:${change.hunk}`);
+  assert.deepEqual(hunks('a.py'), ['removed:2:1', 'added:2:1', 'removed:10:2', 'added:10:2']);
+  assert.deepEqual(hunks('b.py'), ['removed:6:1', 'added:6:1']);
+});
+
 test('collector preserves column-zero plus/minus content and subsequent line numbers', (context) => {
   const directory = mkdtempSync(join(tmpdir(), 'collect-diff-markers-'));
   context.after(() => rmSync(directory, { recursive: true, force: true }));
@@ -69,11 +95,11 @@ test('collector preserves column-zero plus/minus content and subsequent line num
   const report = JSON.parse(result.stdout);
   const changes = report.files.find((file) => file.path === 'markers.py').changes;
   assert.deepEqual(changes, [
-    { side: 'removed', line: 3, text: '-- note about sql' },
-    { side: 'removed', line: 4, text: 'old();' },
-    { side: 'added', line: 3, text: '++counter;' },
-    { side: 'added', line: 4, text: 'fresh();' },
-    { side: 'added', line: 5, text: 'more();' },
+    { side: 'removed', line: 3, text: '-- note about sql', hunk: 1 },
+    { side: 'removed', line: 4, text: 'old();', hunk: 1 },
+    { side: 'added', line: 3, text: '++counter;', hunk: 1 },
+    { side: 'added', line: 4, text: 'fresh();', hunk: 1 },
+    { side: 'added', line: 5, text: 'more();', hunk: 1 },
   ]);
 });
 

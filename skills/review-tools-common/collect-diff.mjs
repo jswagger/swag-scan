@@ -46,17 +46,18 @@ function parseDiff(diffText) {
   let newLine = 0;
   let oldRemaining = 0;
   let newRemaining = 0;
+  let hunkIndex = 0; // counts the hunks of the current file, so a tool can tell which removed and added lines belong together
 
   for (const line of diffText.split('\n')) {
     if (currentFile && (oldRemaining > 0 || newRemaining > 0)) {
       if (line.startsWith('-') && oldRemaining > 0) {
-        currentFile.changes.push({ side: 'removed', line: oldLine, text: line.slice(1) });
+        currentFile.changes.push({ side: 'removed', line: oldLine, text: line.slice(1), hunk: hunkIndex });
         oldLine += 1;
         oldRemaining -= 1;
         continue;
       }
       if (line.startsWith('+') && newRemaining > 0) {
-        currentFile.changes.push({ side: 'added', line: newLine, text: line.slice(1) });
+        currentFile.changes.push({ side: 'added', line: newLine, text: line.slice(1), hunk: hunkIndex });
         newLine += 1;
         newRemaining -= 1;
         continue;
@@ -81,9 +82,11 @@ function parseDiff(diffText) {
       if (path) {
         currentFile = { path, status: oldFilePath ? 'modified' : 'added', changes: [] };
         files.push(currentFile);
+        hunkIndex = 0;
       } else if (oldFilePath) {
         currentFile = { path: oldFilePath, status: 'deleted', changes: [] };
         files.push(currentFile);
+        hunkIndex = 0;
       } else {
         currentFile = undefined;
       }
@@ -93,6 +96,7 @@ function parseDiff(diffText) {
 
     const hunk = line.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
     if (hunk) {
+      hunkIndex += 1;
       oldLine = Number(hunk[1]);
       oldRemaining = Number(hunk[2] ?? 1);
       newLine = Number(hunk[3]);

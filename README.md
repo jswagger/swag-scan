@@ -77,7 +77,7 @@ This is the report format, made by the report script from a demo repository. The
 | Reviewer | Asks | Built on | Can edit files? |
 | --- | --- | --- | --- |
 | **Analyst** | Does it work, and did it break anything? | Bug Hunter | No |
-| **Inspector** | Was it built properly, with no loose ends? | Code Sweeper | Only with auto-fix on |
+| **Inspector** | Was it built properly, with no loose ends, and do its tests earn their place? | Code Sweeper and Test Tailor | Only with auto-fix on, and never a test |
 | **Security Guard** | Is it safe to ship? | Security Auditor | No |
 
 ## What it checks
@@ -91,6 +91,8 @@ Each reviewer reads only the files it can judge. This is what each one covers to
 | Python | ✅ | ✅ | ✅ |
 | C# (`.cs`, `.cshtml`, `.razor`) | ⚠️ | ✅ | ✅ |
 | Swift (`.swift`) | ✅ | ✅ | ✅ |
+| Tests in TypeScript, JavaScript and Python | ⚠️ | ✅ | ⚠️ |
+| Tests in C# and Swift | ⚠️ | ⚠️ | ⚠️ |
 | Other languages (Go, Java, Ruby, SQL files and more) | ❌ | ❌ | ⚠️ Secrets only |
 | Config and infrastructure files (Dockerfile, Terraform, YAML, JSON, `appsettings.json`) | ❌ | ❌ | ⚠️ |
 | Build and dependency files (`package.json`, `requirements*.txt`, `pyproject.toml`, `.csproj`) | ❌ | ❌ | ⚠️ |
@@ -99,6 +101,7 @@ Each reviewer reads only the files it can judge. This is what each one covers to
 
 Swag Scan flags potential issues in your changes. It doesn't certify code as safe; findings need human judgment.
 
+- **Tests.** The Analyst flags removed assertions and disabled tests. The Inspector's Test Tailor judges whether tests earn their place in TypeScript, JavaScript and Python (`jest`, `vitest`, `mocha`, `node:test`, `pytest`, `unittest`); it does not judge C# tests yet, so those only get the Code Sweeper's checks. The Security Guard scans test files too, but marks what it finds there as lower confidence.
 - **Other languages are never reported as clean.** Files in a language Swag Scan doesn't read are listed as ⚪ Unchecked in the report. If none of your changed files is in a supported language, the summary says so on its second line.
 - **Config and infrastructure files.** The Security Guard looks for wildcard or admin permissions, fail-open checks, services open to every address, public storage, privileged containers, encryption turned off, and password-like values. It does not review them for bugs or configuration mistakes beyond that. JSON and YAML, and Apple project files such as `Info.plist` and `.xcconfig`, are counted as data in the report's coverage line, not as ⚪ Unchecked, so this table is where to see that they are not reviewed for bugs.
 - **Build and dependency files.** The Security Guard flags new dependencies and install-time scripts. It makes no network calls, so it does not look up known advisories.
