@@ -2,7 +2,7 @@
 
 Swag Scan follows [semantic versioning](https://semver.org). It is in beta, so it stays below 1.0.0: a new feature or a change that renames or removes something raises the minor number (0.1.0 to 0.2.0), and a fix, docs or chore change raises the patch number (0.1.0 to 0.1.1). The version lives in `.claude-plugin/plugin.json`, and every pull request raises it and adds an entry here, newest first.
 
-## 0.10.0 - SS-108
+## 0.12.0 - SS-108
 
 Test Tailor: a new tool that judges whether the unit tests in your change are worth keeping.
 
@@ -10,12 +10,41 @@ Test Tailor: a new tool that judges whether the unit tests in your change are wo
 - **Three buckets for tests.** 🔴 Excessive (duplicate cases, copy-pasted fixtures, overlap), 🟡 Loose (no real assertion, trivial assertions, big unnecessary setup) and 🟢 Perfect Fit (sharp, focused, robust assertions). Each 🔴 or 🟡 test gets a recommendation: remove it, condense it into another, or sharpen it.
 - **Only tests you added or edited.** A test your branch did not touch is never judged. A new test is compared with the tests already in its file, so a copy of an old one is found.
 - **Ticket-specific tests are flagged.** A test that mentions a ticket, or only proves one ticket's work, is raised as a removal candidate once the ticket ships.
-- **Python, JavaScript and TypeScript.** `pytest` and `unittest` tests, and `jest`, `vitest`, `mocha` and `node:test` tests. C# tests are listed as not judged yet.
+- **Python, JavaScript and TypeScript.** `pytest` and `unittest` tests, and `jest`, `vitest`, `mocha` and `node:test` tests. C# and Swift tests are listed as not judged yet.
 - **Extra leads from the outside review.** A test file that mocks the module it tests, and an assertion swapped for a weaker one in the same edit, are now leads. Deleted assertions and skipped tests were already Bug Hunter leads, so they are not repeated.
 - **Report only.** Test Tailor never edits or deletes a test, even with auto-fix on.
-- **README coverage table.** The "What it checks" table has two new rows for tests: Test Tailor judges TypeScript, JavaScript and Python tests, and C# tests are not judged yet.
+- **README coverage table.** The "What it checks" table has two new rows for tests: Test Tailor judges TypeScript, JavaScript and Python tests, and C# and Swift tests are not judged yet.
 - **Moved out of Code Sweeper.** Test analysis is gone from Code Sweeper: `SWEEP-108`, `SWEEP-109` and `SWEEP-110` no longer exist, and neither does the `tests.removeLowValue` setting in its `config.json`. If you set that key, it is now ignored. Test Tailor's rules are `TT-101` to `TT-109` (see the reference).
 - **Not in this release.** Mutation testing (for example Stryker) would need a third-party dependency, so it is not included. C# test support is its own ticket.
+
+## 0.11.0 - SS-128
+
+Swift support for the Security Guard. Swift is now reviewed by all three reviewers.
+
+- **Swift rules (`SW-601` to `SW-611`).** Secrets in `UserDefaults`, `@AppStorage`, `kSecAttrAccessibleAlways` and unprotected files; a `URLSession` delegate that trusts every certificate; App Transport Security switched off in a plist; secrets in `print`, `NSLog` and `privacy: .public` logs; `NSKeyedUnarchiver` without secure coding; SQL and `NSPredicate(format:)` built from strings; web view JavaScript or HTML built from variables; deep-link URLs loaded into a web view with no host check; weak hashes and ciphers; non-cryptographic random numbers for tokens; and a biometric prompt used as the only gate. Rules that need context are lower-confidence leads. The default `Logger` privacy and a delegate that evaluates the trust are not flagged.
+- **Secrets.** `.xcconfig` and `.plist` files are now read. New `SEC-604` flags a literal secret in an `.xcconfig` build setting (or, at lower confidence, a plist). `SEC-601` no longer reports the Google API key in a Firebase `GoogleService-Info.plist`, which ships in every build by design.
+- **Supply chain.** `SUP-606` now covers new `Package.swift`, Podfile and `project.pbxproj` dependencies. New `SUP-608` flags unpinned Swift packages and pods (a branch, a git source with no tag or commit, an `http://` URL). New `SUP-609` flags a new or changed run-script build phase in `project.pbxproj`. Nothing is downloaded: it only reads the changed files.
+- **Docs.** The README, the reference, the Security Guard instructions and the transparency page describe the Swift rules and the Apple files that are read.
+
+## 0.10.0 - SS-128
+
+Swift support for the Analyst and the Inspector. The Security Guard reads Swift files for secrets only; its Swift rules arrived in 0.11.0.
+
+- **Swift is a supported language.** `.swift` files are reviewed instead of listed as ⚪ Unchecked, and the coverage line and the "no supported language" message name Swift. Objective-C stays ⚪ Unchecked. Apple project files (`Info.plist`, `.xcconfig`, entitlements, storyboards, string and asset catalogs, `Package.resolved`) count as data, so they no longer show up as unread code.
+- **Analyst.** The regression rules read Swift: a removed `guard let`, `if let`, `?.`, `??` or `nil` check; removed `await`, `do`/`catch`, `defer`, observer removal or `invalidate()`; a changed `func` contract, including `throws`; a one-token change such as `>` to `>=` or `..<` to `...`; and removed or disabled XCTest and Swift Testing checks (`XCTAssert*`, `XCTSkip*`, `#expect`, `#require`, `.disabled`). Only `public` and `open` declarations count as removed exports. A new `references/swift.md` checklist covers concurrency, retain cycles, SwiftUI view identity, `Codable` and persistence changes, and API availability.
+- **Inspector.** Three Swift rules. `SWEEP-113`: a new `!`, `try!` or `as!`, a `catch` that is empty or only prints, and (lower priority) a `try?` whose result is discarded; `@IBOutlet` and other implicitly unwrapped declarations and test files are skipped. `SWEEP-114`: a long `func`, `init`, `deinit` or computed property, including a SwiftUI `body`. `SWEEP-115`: a leftover `print`, `debugPrint`, `dump` or `NSLog`, and (lower priority) commented-out code; code inside `#if DEBUG`, `main.swift` and `Package.swift` are skipped.
+- **Config.** `Pods/`, `Carthage/`, `.build/`, `DerivedData/` and generated Swift (`*.generated.swift`, `*.pb.swift`) are excluded, and the Analyst and Inspector also skip `*.xcodeproj/`. `*Tests.swift`, `*Test.swift` and `Tests/` count as tests.
+- **Fixed.** In the Analyst, a line starting with a Swift macro or directive (`#expect`, `#if`, `#available`) is no longer treated as a `#` comment.
+
+## 0.9.4 - SS-118
+
+A clearer install section in the README. Nothing in the plugin itself changed.
+
+- **Install as four steps.** "Install" and "Quick start" are now one "Install and first run" section: add the marketplace, install the plugin, restart Claude Code, then go to your repository and run `/swag-scan:run`. Each step has one block to copy.
+- **What you should see.** The first-run step now says what appears: the scan summary, the live view, and where the report is saved.
+- **Uninstall.** A new section covers the `/plugin uninstall` command and the few things Swag Scan leaves behind: `~/.swag-scan/`, a repository's `.swag-scan/` folder, and the `.swag-scan/` line in its `.git/info/exclude`.
+- **"If something is wrong" moved up.** It now sits directly under the steps and leads with `swag-scan doctor`.
+- **Emoji in the coverage table.** The "What it checks" table now uses ✅, ⚠️ and ❌ instead of the words Covered, Partial and Not covered, with a one-line key above it.
 
 ## 0.9.3 - SS-117
 

@@ -24,7 +24,8 @@ export function groupHunks(changes) {
   return hunks;
 }
 
-const COMMENT_ONLY = /^\s*(?:\/\/|\/\*|\*\/?|#(?!\[)|<!--)/;
+// `#` starts a Python/shell comment, but not a Rust attribute (`#[`) or a Swift macro or compiler directive (`#expect`, `#if`).
+const COMMENT_ONLY = /^\s*(?:\/\/|\/\*|\*\/?|#(?!\[|(?:expect|require|if|elseif|else|endif|available|unavailable|selector|keyPath|Preview|warning|error|fileID|filePath|file|line|function|column)\b)|<!--)/;
 const IMPORT_ONLY = /^\s*(?:import\s|from\s+\S+\s+import\s|using\s+[\w.]+\s*;|using\s+static\s|(?:const|let|var)\s+\S+\s*=\s*require\()/;
 
 export function isCommentLine(text) {
@@ -49,7 +50,7 @@ export function isTrivialHunk(hunk) {
   return removed === added;
 }
 
-const DECLARATION = /^\s*(?:(?:export|public|private|protected|internal|static|async|abstract|sealed|override|virtual|default)\s+)*(?:function\b|class\b|interface\b|def\s|async\s+def\s|(?:[\w<>\[\],.?]+\s+)+\w+\s*\([^)]*\)\s*\{?\s*$)/;
+const DECLARATION = /^\s*(?:(?:export|public|open|private|fileprivate|protected|internal|static|final|async|abstract|sealed|override|virtual|default)\s+)*(?:function\b|func\b|class\b|struct\b|enum\b|extension\b|protocol\b|interface\b|def\s|async\s+def\s|(?:[\w<>\[\],.?]+\s+)+\w+\s*\([^)]*\)\s*\{?\s*$)/;
 
 /** A deleted function or class body: expected to contain guards and handlers, so it is not a regression signal. */
 export function isWholeDeclarationRemoval(hunk) {

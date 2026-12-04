@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { renderCoverageLine, summarizeCoverage } from '../../review-tools-common/coverage.mjs';
 import { createFileFilters } from '../../review-tools-common/file-filters.mjs';
-import { findLongJsFunctions } from './function-length.mjs';
+import { findLongJsFunctions, findLongSwiftFunctions } from './function-length.mjs';
 
 const configPath = new URL('../config.json', import.meta.url);
 const config = JSON.parse(readFileSync(configPath, 'utf8'));
@@ -99,7 +99,8 @@ function findEnclosingFunction(file, lineNumber) {
       continue;
     }
 
-    const declaration = line.match(/\bfunction\s*\*?\s*([$\w]+)?\s*\(|\b(?:const|let|var)\s+([$\w]+)\s*=\s*(?:async\s*)?(?:function\b|(?:\([^)]*\)|[$\w]+)\s*=>)/);
+    const declaration = line.match(/\bfunction\s*\*?\s*([$\w]+)?\s*\(|\b(?:const|let|var)\s+([$\w]+)\s*=\s*(?:async\s*)?(?:function\b|(?:\([^)]*\)|[$\w]+)\s*=>)/)
+      ?? (file.path.endsWith('.swift') ? line.match(/\bfunc\s+([A-Za-z_]\w*)/) : null);
     if (!declaration) continue;
     let openIndex = index;
     while (openIndex < lines.length && openIndex <= index + 8 && !lines[openIndex].includes('{')) openIndex += 1;
@@ -272,11 +273,175 @@ function isYieldIdiom(text) {
   return /^yield\s+(?:put|call)\s*\(/.test(text);
 }
 
+// --- Swift (SWEEP-113 to SWEEP-115) -----------------------------------------------------------
+
+const SWIFT_FILE = /\.swift$/i;
+const SWIFT_IMPLICITLY_UNWRAPPED = /^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:public|open|internal|fileprivate|private|static|class|final|weak|unowned|lazy|override)\s+)*(?:var|let)\s+\w+\s*:\s*[^=]*!\s*(?:=|\{|$)/;
+const SWIFT_CONSOLE_CALL = /^\s*(?:Swift\.)?(?:print|debugPrint|dump|NSLog)\s*\(/;
+const SWIFT_NOT_COMMENTED_CODE = /^\s*\/\/(?:\/|\s*(?:MARK|TODO|FIXME|NOTE|swiftlint|sourcery)\b)/i;
+const SWIFT_COMMENTED_CODE = [
+  /^(?:let|var)\s+\w+\s*(?::\s*[\w.<>[\]?, ]+\s*)?=\s*\S/,
+  /^(?:try[?!]?\s+)?(?:await\s+)?[\w.]+\([^()]*\)\s*$/,
+  /^(?:if|guard|while|for|switch)\b.*\{\s*$|^guard\b.*\belse\b/,
+  /^return\s+(?:nil|true|false|\d+|\S*\([^)]*\)\S*)\s*$/,
+  /^[\w.]+\s*(?:[+\-*/]?=)\s*[^=\s].*$/,
+  /^[{}]\s*$/,
+];
+
+const swiftCode = (text) => text.replace(/"(?:\\.|[^"\\])*"/g, '""').replace(/\/\/.*$/, '');
+
+function swiftForceOperations(code) {
+  const found = [];
+  if (/\btry!/.test(code)) found.push('try!');
+  if (/\bas!(?=\s*[\w([])/.test(code)) found.push('as!');
+  const rest = code.replace(/\btry!/g, 'try ').replace(/\bas!/g, 'as ');
+  if (!SWIFT_IMPLICITLY_UNWRAPPED.test(code) && /(?<=[\w)\]])!(?!=)/.test(rest)) found.push('!');
+  return found;
+}
+
+/** One-based line numbers inside `#if DEBUG ... #endif`, read from the real file (nested conditions and `#else` respected). */
+function swiftDebugLines(file) {
+  const debugLines = new Set();
+  const stack = [];
+  getSourceLines(file).forEach((text, index) => {
+    const directive = text.match(/^\s*#(if|elseif|else|endif)\b(.*)$/);
+    if (directive) {
+      const [, kind, condition] = directive;
+      if (kind === 'if') stack.push({ debug: /^\s*DEBUG\b/.test(condition), negated: /^\s*!\s*DEBUG\b/.test(condition) });
+      else if (kind === 'else' && stack.length) stack[stack.length - 1].debug = stack[stack.length - 1].negated;
+      else if (kind === 'elseif' && stack.length) stack[stack.length - 1].debug = false;
+      else if (kind === 'endif') stack.pop();
+    }
+    if (stack.some((entry) => entry.debug)) debugLines.add(index + 1);
+  });
+  return debugLines;
+}
+
+function addSwiftFunctionCandidates(file) {
+  const addedLines = new Set((file.changes ?? [])
+    .filter((change) => change.side === 'added')
+    .map((change) => change.line));
+  const limit = thresholds.maxFunctionLines ?? 50;
+  for (const fn of findLongSwiftFunctions(getSourceLines(file), addedLines, limit, thresholds.minFunctionChangeLines ?? 20)) {
+    addCandidate({
+      ruleId: 'SWEEP-114',
+      severity: 'dusty',
+      path: file.path,
+      line: fn.line,
+      description: fn.name === 'body'
+        ? `SwiftUI body has ${fn.bodyLines} nonblank lines; consider extracting focused subviews`
+        : `Swift function ${fn.name} has ${fn.bodyLines} nonblank body lines; consider splitting focused responsibilities`,
+      evidence: fn.signature.slice(0, 240),
+    });
+  }
+}
+
+function addSwiftUnsafeCandidates(file, added) {
+  const byLine = new Map(added.map((change) => [change.line, change.text]));
+  for (const change of added) {
+    if (commentPattern.test(change.text)) continue;
+    const code = swiftCode(change.text);
+    const forced = swiftForceOperations(code);
+    if (forced.length) {
+      addCandidate({
+        ruleId: 'SWEEP-113',
+        severity: 'dusty',
+        path: file.path,
+        line: change.line,
+        signal: 'force-unwrap',
+        description: `New ${forced.join(', ')} crashes at runtime when the value is nil or the cast fails; check whether guard, if let, ?? or as? is safe here`,
+        evidence: change.text.trim().slice(0, 240),
+      });
+    }
+    const oneLineCatch = /\bcatch\b[^{]*\{\s*(?:(?:print|debugPrint|NSLog|dump)\s*\([^)]*\)\s*)?\}/.test(code);
+    const next = swiftCode(byLine.get(change.line + 1) ?? '');
+    const afterNext = swiftCode(byLine.get(change.line + 2) ?? '');
+    const openCatch = /\bcatch\b[^{]*\{\s*$/.test(code)
+      && (/^\s*\}/.test(next) || (SWIFT_CONSOLE_CALL.test(next) && /^\s*\}/.test(afterNext)));
+    if (oneLineCatch || openCatch) {
+      addCandidate({
+        ruleId: 'SWEEP-113',
+        severity: 'dusty',
+        path: file.path,
+        line: change.line,
+        signal: 'ignored-error',
+        description: 'catch block ignores the error (empty or only prints it); handle it, propagate it, or say why it is safe to drop',
+        evidence: change.text.trim().slice(0, 240),
+      });
+    }
+    if (/^\s*(?:_\s*=\s*)?try\?\s+\S/.test(code)) {
+      addCandidate({
+        ruleId: 'SWEEP-113',
+        severity: 'dusty',
+        path: file.path,
+        line: change.line,
+        signal: 'discarded-try',
+        priority: 'lower',
+        description: 'try? discards the result, so a failure is silently ignored; check that nothing downstream depends on it',
+        evidence: change.text.trim().slice(0, 240),
+      });
+    }
+  }
+}
+
+function addSwiftLooseEndCandidates(file, added) {
+  const debugLines = swiftDebugLines(file);
+  const name = file.path.slice(file.path.lastIndexOf('/') + 1);
+  const isEntryPoint = name === 'main.swift' || name === 'Package.swift';
+  let run = [];
+  const flushRun = () => {
+    if (run.length) {
+      addCandidate({
+        ruleId: 'SWEEP-115',
+        severity: 'dusty',
+        path: file.path,
+        line: run[0].line,
+        signal: 'commented-out-code',
+        priority: 'lower',
+        occurrenceCount: run.length,
+        description: `${run.length === 1 ? 'A commented-out line' : `${run.length} commented-out lines`} of Swift code; delete it (version control keeps the history) or say why it stays`,
+        evidence: run[0].text.trim().slice(0, 240),
+      });
+    }
+    run = [];
+  };
+  for (const change of added) {
+    if (debugLines.has(change.line)) { flushRun(); continue; }
+    if (!isEntryPoint && SWIFT_CONSOLE_CALL.test(change.text)) {
+      flushRun();
+      addCandidate({
+        ruleId: 'SWEEP-115',
+        severity: 'dusty',
+        path: file.path,
+        line: change.line,
+        signal: 'debug-leftover',
+        description: `Leftover ${change.text.trim().match(/^(?:Swift\.)?(\w+)/)[1]}() call; remove it, wrap it in #if DEBUG, or use a logger`,
+        evidence: change.text.trim().slice(0, 240),
+      });
+      continue;
+    }
+    const comment = change.text.match(/^\s*\/\/\s?(.*)$/);
+    const isCommentedCode = comment && !SWIFT_NOT_COMMENTED_CODE.test(change.text)
+      && SWIFT_COMMENTED_CODE.some((pattern) => pattern.test(comment[1].trim()));
+    if (isCommentedCode && (run.length === 0 || run[run.length - 1].line === change.line - 1)) run.push(change);
+    else { flushRun(); if (isCommentedCode) run.push(change); }
+  }
+  flushRun();
+}
+
 for (const file of report.files) {
   if (isExcluded(file.path)) continue;
   const testFile = isTestFile(file.path);
   const added = (file.changes ?? []).filter((change) => change.side === 'added');
   addPythonFunctionCandidates(file);
+
+  if (SWIFT_FILE.test(file.path)) {
+    addSwiftFunctionCandidates(file);
+    if (!testFile) {
+      addSwiftUnsafeCandidates(file, added);
+      addSwiftLooseEndCandidates(file, added);
+    }
+  }
 
   if (/\.(?:[cm]?[jt]sx?)$/i.test(file.path)) {
     addJsFunctionCandidates(file);
@@ -369,7 +534,7 @@ for (const file of report.files) {
   const removedCount = (file.changes ?? []).filter((change) => change.side === 'removed').length;
   const sourceLines = getSourceLines(file);
   const fileLineLimit = maxFileLinesOverride ?? thresholds.maxFileLines ?? 500;
-  if (/\.(?:[cm]?[jt]sx?|py|java|cs|go|rs|rb|php)$/i.test(file.path)
+  if (/\.(?:[cm]?[jt]sx?|py|java|cs|go|rs|rb|php|swift)$/i.test(file.path)
     && sourceLines.length > fileLineLimit
     && addedCount > removedCount
     && fileGrewEnough(file, sourceLines.length, addedCount - removedCount, fileLineLimit)) {

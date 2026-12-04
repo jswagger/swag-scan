@@ -43,7 +43,7 @@ It prints one progress line per agent, then a short summary, and saves the resul
 
 Read `.swag-scan/run/summary.json`. The summary you just showed already says who starts next (its "Next:" line) and that this is the step that uses model tokens, so do not repeat it.
 
-If `noSupportedLanguage` is `true`, the summary's second line has already said that none of the changed files are in a supported language (TypeScript, JavaScript, Python, C#). Do not explain it again. Agents with `leads: 0` do not start, so often nothing does.
+If `noSupportedLanguage` is `true`, the summary's second line has already said that none of the changed files are in a supported language (TypeScript, JavaScript, Python, C#, Swift). Do not explain it again. Agents with `leads: 0` do not start, so often nothing does.
 
 For each agent in `agents`:
 

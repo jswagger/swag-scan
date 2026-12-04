@@ -20,7 +20,7 @@ No third-party code · No network from the scripts · Auto-fix off by default �
 
 > **Beta.** Swag Scan is still being tested on real projects and is not at 1.0. Expect rough edges, and expect behavior to change between updates. Findings are leads for a human to judge, not verdicts, and the report never says your code is "clean". [Open an issue](https://github.com/jswagger/swag-scan/issues) if something looks wrong.
 
-TypeScript, JavaScript, Python, C# → [see what it checks](#what-it-checks)
+TypeScript, JavaScript, Python, C#, Swift → [see what it checks](#what-it-checks)
 
 ## See it work
 
@@ -82,31 +82,33 @@ This is the report format, made by the report script from a demo repository. The
 
 ## What it checks
 
-Each reviewer reads only the files it can judge. This is what each one covers today.
+Each reviewer reads only the files it can judge. This is what each one covers today: ✅ covered, ⚠️ partly covered, ❌ not covered.
 
 | What changed | Analyst | Inspector | Security Guard |
 | --- | --- | --- | --- |
-| TypeScript | Covered | Covered | Covered |
-| JavaScript | Covered | Covered | Covered |
-| Python | Covered | Covered | Covered |
-| C# (`.cs`, `.cshtml`, `.razor`) | Partial | Covered | Covered |
-| Tests in TypeScript, JavaScript and Python | Partial | Covered | Partial |
-| Tests in C# | Partial | Partial | Partial |
-| Other languages (Go, Java, Ruby, SQL files and more) | Not covered | Not covered | Partial (secrets only) |
-| Config and infrastructure files (Dockerfile, Terraform, YAML, JSON, `appsettings.json`) | Not covered | Not covered | Partial |
-| Build and dependency files (`package.json`, `requirements*.txt`, `pyproject.toml`, `.csproj`) | Not covered | Not covered | Partial |
-| GitHub workflows, `.env` files and MCP config | Not covered | Not covered | Partial |
-| Secrets in any changed file | Not covered | Not covered | Covered |
+| TypeScript | ✅ | ✅ | ✅ |
+| JavaScript | ✅ | ✅ | ✅ |
+| Python | ✅ | ✅ | ✅ |
+| C# (`.cs`, `.cshtml`, `.razor`) | ⚠️ | ✅ | ✅ |
+| Swift (`.swift`) | ✅ | ✅ | ✅ |
+| Tests in TypeScript, JavaScript and Python | ⚠️ | ✅ | ⚠️ |
+| Tests in C# and Swift | ⚠️ | ⚠️ | ⚠️ |
+| Other languages (Go, Java, Ruby, SQL files and more) | ❌ | ❌ | ⚠️ Secrets only |
+| Config and infrastructure files (Dockerfile, Terraform, YAML, JSON, `appsettings.json`) | ❌ | ❌ | ⚠️ |
+| Build and dependency files (`package.json`, `requirements*.txt`, `pyproject.toml`, `.csproj`) | ❌ | ❌ | ⚠️ |
+| GitHub workflows, `.env` files and MCP config | ❌ | ❌ | ⚠️ |
+| Secrets in any changed file | ❌ | ❌ | ✅ |
 
 Swag Scan flags potential issues in your changes. It doesn't certify code as safe; findings need human judgment.
 
 - **Tests.** The Analyst flags removed assertions and disabled tests. The Inspector's Test Tailor judges whether tests earn their place in TypeScript, JavaScript and Python (`jest`, `vitest`, `mocha`, `node:test`, `pytest`, `unittest`); it does not judge C# tests yet, so those only get the Code Sweeper's checks. The Security Guard scans test files too, but marks what it finds there as lower confidence.
 - **Other languages are never reported as clean.** Files in a language Swag Scan doesn't read are listed as ⚪ Unchecked in the report. If none of your changed files is in a supported language, the summary says so on its second line.
-- **Config and infrastructure files.** The Security Guard looks for wildcard or admin permissions, fail-open checks, services open to every address, public storage, privileged containers, encryption turned off, and password-like values. It does not review them for bugs or configuration mistakes beyond that. JSON and YAML are counted as data in the report's coverage line, not as ⚪ Unchecked, so this table is where to see that they are not reviewed for bugs.
+- **Config and infrastructure files.** The Security Guard looks for wildcard or admin permissions, fail-open checks, services open to every address, public storage, privileged containers, encryption turned off, and password-like values. It does not review them for bugs or configuration mistakes beyond that. JSON and YAML, and Apple project files such as `Info.plist` and `.xcconfig`, are counted as data in the report's coverage line, not as ⚪ Unchecked, so this table is where to see that they are not reviewed for bugs.
 - **Build and dependency files.** The Security Guard flags new dependencies and install-time scripts. It makes no network calls, so it does not look up known advisories.
 - **Workflows, `.env` and MCP config.** For workflows it looks for risky triggers, untrusted input in `run:` steps, unpinned actions and broad write permissions. It also reads `.env` files and MCP config for secrets.
 - **Secrets.** Any changed file is scanned for well-known secret formats and password-like values, and the values are redacted in the report.
 - **C#.** The Analyst's script rules read `.cs` files, not Razor views (`.cshtml`, `.razor`). The Security Guard reads all three.
+- **Swift.** The Analyst reads removed guards (`guard let`, `if let`, `?.`, `??`), `do`/`catch`, `defer`, `await`, changed `func` contracts (including `throws`) and removed or disabled XCTest and Swift Testing checks, and its checklist covers concurrency, retain cycles, SwiftUI and `Codable` changes. The Inspector adds new `!`, `try!` and `as!`, empty `catch` blocks, long functions and a long SwiftUI `body`, leftover `print` calls and commented-out code. The Security Guard adds Swift rules for secrets in `UserDefaults` and logs, certificate checks that trust every server, App Transport Security switched off in `Info.plist`, `NSKeyedUnarchiver` without secure coding, SQL and `NSPredicate` built from strings, web views fed from strings, weak hashes and ciphers, and a biometric prompt used as the only gate. It also reads `.xcconfig` and `.plist` files for secrets (a Firebase `GoogleService-Info.plist` is not treated as a leak) and `Package.swift`, `Podfile` and `project.pbxproj` for new or unpinned dependencies and run-script build phases. Objective-C (`.m`) files are listed as ⚪ Unchecked.
 
 ## Built to be trusted
 
@@ -119,30 +121,67 @@ Swag Scan flags potential issues in your changes. It doesn't certify code as saf
 
 Every command, read and write is listed in **[docs/TRANSPARENCY.md](docs/TRANSPARENCY.md)**, with a few one-line commands to check the claims yourself.
 
-## Install
+## Install and first run
 
 You need [Claude Code](https://claude.com/claude-code), Node 22 or 24, and git. There are no other dependencies.
 
+**1. Add the marketplace.**
+
 ```
 /plugin marketplace add jswagger/swag-scan
+```
+
+**2. Install the plugin.** Claude Code opens the plugin panel and asks for a scope. **Install for you** works in every repository.
+
+```
 /plugin install swag-scan@swag-scan
 ```
 
-Restart Claude Code after installing. The plugin is versioned (see [CHANGELOG.md](CHANGELOG.md); below 1.0 while in beta) and each merged pull request raises the version, so `/plugin marketplace update swag-scan` (or the plugin manager's update) picks up the latest fixes.
+**3. Restart Claude Code,** so the plugin loads.
 
-## Quick start
+```
+/exit
+```
 
-Check out the branch you want reviewed (committed, and ahead of the branch it will merge into), start Claude Code **inside that repository**, and run:
+**4. Go to the repository you want reviewed and start Claude Code there.** Check out the branch you want reviewed (committed, and ahead of the branch it will merge into), `cd` into the repository, run `claude`, and then run:
 
 ```
 /swag-scan:run
 ```
 
+No setup needed. Swag Scan picks sensible defaults, and [`/swag-scan:config`](#change-the-defaults) is only for changing them later.
+
+**What you should see.** The terminal shows the scan summary, with a "Next:" line that names who reviews and who is skipped, and the live view opens in your browser. Then the reviewers run, and the report is saved to `.swag-scan/reports/<commit>/` as `report.md` and `report.html`.
+
 That is all the setup there is. With no config saved, Swag Scan uses the defaults: it detects the branch to compare against (`origin/HEAD`, `develop`, `main` or `master`, whichever exists), opens the live view and leaves auto-fix off, and the summary says so. A ticket is optional, so a run with no ticket is a normal run.
 
 Scripts scan first (no model, no edits). The Analyst, Inspector and Security Guard then review in parallel, for the ones that have leads. A reviewer with no leads is skipped, and the report says "no leads", never "clean". Reports are saved to `.swag-scan/reports/<commit>/` as `report.md` and `report.html`. You can also ask for one reviewer by name, for example `@agent-swag-scan:security-guard`.
 
-**With a ticket.** Add its ID, and the ticket's title, description and acceptance criteria are read as context for what the change is meant to do:
+### If something is wrong
+
+`swag-scan doctor` checks Node (22 or 24), git, the repository, the branch to compare against, the ticket folder and whether `.swag-scan/` is ignored, and tells you the next step for anything that is not right. Errors from a run say what to do in a sentence, and a run stops before it starts if Node or git is missing.
+
+### Update
+
+The plugin is versioned (see [CHANGELOG.md](CHANGELOG.md); below 1.0 while in beta) and each merged pull request raises the version, so `/plugin marketplace update swag-scan` (or the plugin manager's update) picks up the latest fixes.
+
+### Uninstall
+
+```
+/plugin uninstall swag-scan@swag-scan
+```
+
+In a session this opens the plugin panel to confirm. From a shell, the same thing is `claude plugin uninstall swag-scan@swag-scan`. To remove the marketplace too, run `/plugin marketplace remove swag-scan`.
+
+Swag Scan leaves a few things of its own behind. Delete them if you want a clean slate:
+
+- **`~/.swag-scan/`** in your home folder. It holds your saved config (`settings.json`), and exists only if you ran `/swag-scan:config`.
+- **`.swag-scan/`** in each repository you reviewed. It holds the reports, stored reviews and the live view.
+- **The `.swag-scan/` line in that repository's `.git/info/exclude`.** The first run added it so the folder stays out of `git status`, unless git already ignored the folder. The file is local to your clone and never committed.
+
+### Run with a ticket
+
+Add its ID, and the ticket's title, description and acceptance criteria are read as context for what the change is meant to do:
 
 ```
 /swag-scan:run ID-123
@@ -169,10 +208,6 @@ It asks a few quick questions and saves the answers in `~/.swag-scan/settings.js
 - `maxFileLines` (default `1000`): the Code Sweeper flags a changed file that is longer than this.
 
 One repository can use a different branch: `/swag-scan:config` asks whether a branch is for every repository or this one only, and `swag-scan config set targetBranch <branch> --this-repo` does the same from a shell.
-
-### If something is wrong
-
-`swag-scan doctor` checks Node (22 or 24), git, the repository, the branch to compare against, the ticket folder and whether `.swag-scan/` is ignored, and tells you the next step for anything that is not right. Errors from a run say what to do in a sentence, and a run stops before it starts if Node or git is missing.
 
 ## What a run costs
 

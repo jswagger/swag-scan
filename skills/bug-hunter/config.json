@@ -30,18 +30,28 @@
 			"*.Designer.cs",
 			"**/bin/**",
 			"**/obj/**",
-			"**/node_modules/**"
+			"**/node_modules/**",
+			"**/Pods/**",
+			"**/Carthage/**",
+			"**/.build/**",
+			"**/DerivedData/**",
+			"**/*.xcodeproj/**",
+			"*.generated.swift",
+			"*.pb.swift"
 		],
 		"testFiles": {
 			"patterns": [
 				"*.test.*",
 				"*.spec.*",
 				"*Tests.cs",
+				"*Tests.swift",
+				"*Test.swift",
 				"test_*.py",
 				"*_test.py",
 				"**/__tests__/**",
 				"**/test/**",
-				"**/tests/**"
+				"**/tests/**",
+				"**/Tests/**"
 			]
 		},
 		"contextLines": 15

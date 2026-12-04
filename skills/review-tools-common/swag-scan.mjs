@@ -40,7 +40,7 @@ export const AGENTS = [
   agent('security-guard', 'Security Guard', 'security-auditor'),
 ];
 
-const SUPPORTED_LANGUAGES = 'TypeScript, JavaScript, Python, C#';
+const SUPPORTED_LANGUAGES = 'TypeScript, JavaScript, Python, C#, Swift';
 const TOOL_TITLES = { 'bug-hunter': 'Bug Hunter', 'code-sweeper': 'Code Sweeper', 'test-tailor': 'Test Tailor', 'security-auditor': 'Security Auditor' };
 export const toolTitles = (agent) => (agent.tools ?? [agent.tool]).map((tool) => TOOL_TITLES[tool]).join(' + ');
 
