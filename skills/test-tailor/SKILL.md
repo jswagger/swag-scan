@@ -50,7 +50,7 @@ node "$TOOLS/review-tools-common/collect-diff.mjs" --config "$CFG" [base-ref] \
 | `TT-105` | 🔴 Excessive | Near-identical sibling tests that could be one table-driven test |
 | `TT-106` | 🔴 Excessive | The same fixture literal copy-pasted into several places in the file |
 | `TT-107` | 🟡 Loose | An assertion replaced by a weaker one in the same edit (`toEqual` to `toBeTruthy`) |
-| `TT-108` | ticket hint | The test mentions a ticket; judge whether it is ticket-specific |
+| `TT-108` | ticket hint | The test names a ticket ID, or mentions a ticket or acceptance criteria in a comment; judge whether it is ticket-specific |
 | `TT-109` | 🟡 Loose, high priority | The test file mocks the module it tests, so the test may only check the mock |
 
 ## Report

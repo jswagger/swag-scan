@@ -77,6 +77,11 @@ function pythonBlocks(lines) {
 
 const isComment = (line) => /^\s*(?:\/\/|\/\*|\*|#)/.test(line);
 
+// An assertion that passes for almost any value. `toBeUndefined()` and `toBeNull()` are real checks (they assert absence),
+// so only their `.not.` forms ("something is there") count as trivial.
+const TRIVIAL_EXPECT = /\)\s*\.\s*(?:(?:not\s*\.\s*)?(?:toBeTruthy|toBeFalsy|toBeDefined)|not\s*\.\s*(?:toBeUndefined|toBeNull))\s*\(\s*\)/;
+const TYPEOF_FUNCTION = /typeof\s+[^)]+\)\s*\.\s*toBe\s*\(\s*['"]function['"]/;
+
 /** Counts assertions and the trivial ones (they pass for almost any value), by language. */
 export function countAssertions(blockLines, lang) {
   let total = 0;
@@ -95,10 +100,12 @@ export function countAssertions(blockLines, lang) {
       }
       total += (line.match(/\bpytest\.raises\b|\.assert_\w+\s*\(|\bassertRaises\b/g) ?? []).length;
     } else {
-      const expects = (line.match(/\bexpect\s*\(/g) ?? []).length;
-      total += expects;
-      if (expects && /\)\s*\.\s*(?:not\s*\.\s*)?(?:toBeTruthy|toBeFalsy|toBeDefined|toBeUndefined|toBeNull)\s*\(\s*\)/.test(line)) trivial += expects;
-      else if (expects && /typeof\s+[^)]+\)\s*\.\s*toBe\s*\(\s*['"]function['"]/.test(line)) trivial += expects;
+      // Each expect( is judged on its own text, up to the next expect( on the line, so one weak matcher does not
+      // make a strong assertion on the same line trivial.
+      for (const expectation of line.split(/(?=\bexpect\s*\()/).filter((part) => /^expect\s*\(/.test(part))) {
+        total += 1;
+        if (TRIVIAL_EXPECT.test(expectation) || TYPEOF_FUNCTION.test(expectation)) trivial += 1;
+      }
       const nodeAsserts = (line.match(/\bassert(?:\.\w+)?\s*\(/g) ?? []).length;
       total += nodeAsserts;
       if (nodeAsserts && /\bassert(?:\.ok)?\s*\(\s*[\w.$]+\s*\)/.test(line)) trivial += nodeAsserts;
@@ -128,11 +135,20 @@ const normalize = (blockLines) => blockLines.slice(1)
 
 // Words that look like a ticket ID but are not one.
 const NOT_TICKETS = new Set(['UTF', 'SHA', 'ISO', 'MD', 'TLS', 'SSL', 'HTTP', 'TCP', 'UDP', 'RFC', 'ES', 'ECMA', 'IPV', 'X', 'CRC', 'AES', 'RSA', 'BASE', 'UTC', 'GMT', 'PEP', 'COVID']);
-function ticketMention(text) {
+const commentText = (line) => (isComment(line)
+  ? line
+  : line.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`/g, '""').match(/(?:\/\/|#).*$/)?.[0] ?? '');
+
+/**
+ * A ticket ID anywhere in the test (name, string or comment), or the words "ticket" or "acceptance criteria" in a comment.
+ * The bare words are not matched in code or strings, so `it('books a ticket')` in a ticketing app is left alone.
+ */
+function ticketMention(blockLines) {
+  const text = blockLines.join('\n');
   for (const match of text.matchAll(/\b([A-Z][A-Z0-9]{1,9})-(\d+)\b/g)) {
     if (!NOT_TICKETS.has(match[1])) return match[0];
   }
-  return text.match(/\b(?:ticket|acceptance criteri(?:on|a))\b/i)?.[0];
+  return blockLines.map(commentText).join('\n').match(/\b(?:ticket|acceptance criteri(?:on|a))\b/i)?.[0];
 }
 
 const stem = (path) => path.split('/').pop().replace(/\.(?:test|spec)\.[^.]+$/, '').replace(/^test_/, '').replace(/_test\.py$/, '').replace(/\.[^.]+$/, '');
@@ -187,7 +203,7 @@ function duplicateLiterals(lines, lang, path, added, minLines) {
     path,
     line: entry.starts[0],
     occurrenceCount: entry.starts.length,
-    description: `The same ${entry.text.length > 0 ? 'fixture' : 'literal'} is written out ${entry.starts.length} times in this test file; share one`,
+    description: `The same fixture is written out ${entry.starts.length} times in this test file; share one`,
     evidence: entry.text.slice(0, 240),
   }));
 }
@@ -220,11 +236,13 @@ export function analyzeTestFile({ path, source, addedLines, thresholds = {} }) {
     const { total, trivial } = countAssertions(block.lines, lang);
     const setup = setupLineCount(block.lines, lang);
     tests.push({ path, language: lang, name: block.name, line: block.startLine, endLine: block.endLine, assertions: total, trivialAssertions: trivial, setupLines: setup });
-    const skipped = /\.(?:skip|todo)\b|@(?:pytest\.mark\.skip|unittest\.skip)/.test(block.lines[0]);
+    // A Python skip is a decorator on the lines above the def, which the block does not include.
+    const decorators = lang === 'Python' ? lines.slice(Math.max(0, block.startLine - 4), block.startLine - 1).filter((line) => /^\s*@/.test(line)) : [];
+    const skipped = /\.(?:skip|todo)\b|@(?:pytest\.mark\.skip|unittest\.skip)/.test([block.lines[0], ...decorators].join('\n'));
     if (total === 0 && !skipped) lead(block, 'TT-101', 'loose', 'Test has no assertion, so it passes unless the code throws', block.lines.slice(0, 3).join(' ').trim());
     else if (total > 0 && trivial === total) lead(block, 'TT-102', 'loose', 'Every assertion only checks that a value exists or is truthy; assert the actual behavior', block.lines.filter((line) => /expect|assert/.test(line)).join(' ').trim());
     if (setup > maxSetup) lead(block, 'TT-103', 'loose', `${setup} lines of setup before the first assertion; most of it may not matter to what is checked`, block.lines[0].trim(), { setupLines: setup });
-    const mention = ticketMention(block.lines.join('\n'));
+    const mention = ticketMention(block.lines);
     if (mention) lead(block, 'TT-108', 'ticket', `The test mentions "${mention}"; if it only verifies one ticket's work, it may not be worth keeping after the ticket ships`, block.lines.slice(0, 2).join(' ').trim());
   }
 

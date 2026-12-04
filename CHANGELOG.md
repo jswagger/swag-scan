@@ -9,7 +9,7 @@ Test Tailor: a new tool that judges whether the unit tests in your change are wo
 - **Test Tailor joins the Inspector.** The Inspector now carries two tools, Code Sweeper and Test Tailor, and reviews both sets of leads in one run. The summary, the live view and the report name both, and the step count for the Inspector covers both tools.
 - **Three buckets for tests.** 🔴 Excessive (duplicate cases, copy-pasted fixtures, overlap), 🟡 Loose (no real assertion, trivial assertions, big unnecessary setup) and 🟢 Perfect Fit (sharp, focused, robust assertions). Each 🔴 or 🟡 test gets a recommendation: remove it, condense it into another, or sharpen it.
 - **Only tests you added or edited.** A test your branch did not touch is never judged. A new test is compared with the tests already in its file, so a copy of an old one is found.
-- **Ticket-specific tests are flagged.** A test that mentions a ticket, or only proves one ticket's work, is raised as a removal candidate once the ticket ships.
+- **Ticket-specific tests are flagged.** A test that names a ticket ID, mentions a ticket or acceptance criteria in a comment, or only proves one ticket's work, is raised as a removal candidate once the ticket ships.
 - **Python, JavaScript and TypeScript.** `pytest` and `unittest` tests, and `jest`, `vitest`, `mocha` and `node:test` tests. C# and Swift tests are listed as not judged yet.
 - **Extra leads from the outside review.** A test file that mocks the module it tests, and an assertion swapped for a weaker one in the same edit, are now leads. Deleted assertions and skipped tests were already Bug Hunter leads, so they are not repeated.
 - **Report only.** Test Tailor never edits or deletes a test, even with auto-fix on.

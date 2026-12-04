@@ -217,7 +217,7 @@ Every touched test is placed in one bucket:
 | `TT-105` | 🔴 | Near-identical sibling tests that could be one table-driven test |
 | `TT-106` | 🔴 | The same fixture copy-pasted in a test file (`minDuplicateLiteralLines`, default 3) |
 | `TT-107` | 🟡 | An assertion replaced by a weaker one in the same edit |
-| `TT-108` | hint | The test mentions a ticket, so it may only verify that ticket's work. The Inspector decides. |
+| `TT-108` | hint | The test names a ticket ID, or mentions a ticket or acceptance criteria in a comment, so it may only verify that ticket's work. The Inspector decides. |
 | `TT-109` | 🟡 | The test file mocks the module it tests |
 
 Deleted assertions and disabled tests are Bug Hunter's (`REMOVED_TEST_ASSERTION`, `TEST_DISABLED`) and are not repeated. Settings are in `skills/test-tailor/config.json` (`scan.exclude`, `scan.testFiles.patterns`, `scan.thresholds`).

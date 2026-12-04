@@ -204,6 +204,110 @@ test('an assertion swapped for a weaker one is flagged; a deleted assertion or a
   assert.equal(rules(report, skipped.path).includes('TT-101'), false, 'a skipped test has no assertions on purpose');
 });
 
+test('a weakened assertion is only paired with the removed one from its own hunk', (context) => {
+  const lines = ["it('a', () => {", '  expect(a()).toBe(1);', '});', "it('b', () => {", '  expect(b()).toBeTruthy();', '});'];
+  // test a lost a strong assertion in hunk 1; test b is new and has a weak one in hunk 2, so there is no swap
+  const apart = fixture(context, 'apart.test.js', lines, [5]);
+  apart.changes = [
+    { side: 'removed', line: 2, text: '  expect(a()).toEqual(1);', hunk: 1 },
+    { side: 'added', line: 5, text: '  expect(b()).toBeTruthy();', hunk: 2 },
+  ];
+  // the same edit in one hunk is a swap
+  const swapped = fixture(context, 'swapped.test.js', lines, [5]);
+  swapped.changes = [
+    { side: 'removed', line: 5, text: '  expect(b()).toEqual(2);', hunk: 1 },
+    { side: 'added', line: 5, text: '  expect(b()).toBeTruthy();', hunk: 1 },
+  ];
+  const report = scan([apart, swapped]);
+
+  assert.equal(rules(report, apart.path).includes('TT-107'), false);
+  assert(rules(report, swapped.path).includes('TT-107'));
+  assert.match(report.candidates.find((candidate) => candidate.ruleId === 'TT-107').evidence, /toEqual\(2\).*toBeTruthy/);
+});
+
+test('toBeUndefined and toBeNull assert absence, so only their .not. forms are trivial', (context) => {
+  const file = fixture(context, 'users.test.ts', [
+    "it('finds nobody', () => {",
+    "  expect(findUser('x')).toBeUndefined();",
+    '});',
+    "it('clears the session', () => {",
+    '  expect(session()).toBeNull();',
+    '});',
+    "it('finds somebody', () => {",
+    "  expect(findUser('a')).not.toBeUndefined();",
+    "  expect(findUser('b')).not.toBeNull();",
+    '});',
+  ]);
+  const byTest = (name) => scan([file]).candidates.filter((candidate) => candidate.test === name).map((candidate) => candidate.ruleId);
+
+  assert.deepEqual(byTest('finds nobody'), []);
+  assert.deepEqual(byTest('clears the session'), []);
+  assert.deepEqual(byTest('finds somebody'), ['TT-102']);
+});
+
+test('a weak matcher only makes its own expect trivial, even with several expects on one line', (context) => {
+  const file = fixture(context, 'pair.test.ts', [
+    "it('one strong, one weak', () => {",
+    '  expect(a()).toBe(1); expect(b()).toBeTruthy();',
+    '});',
+    "it('both weak', () => {",
+    '  expect(a()).toBeTruthy(); expect(b()).toBeDefined();',
+    '});',
+  ]);
+  const report = scan([file]);
+  const byTest = (name) => report.candidates.filter((candidate) => candidate.test === name).map((candidate) => candidate.ruleId);
+  const counts = (name) => report.tests.find((entry) => entry.name === name);
+
+  assert.deepEqual([counts('one strong, one weak').assertions, counts('one strong, one weak').trivialAssertions], [2, 1]);
+  assert.deepEqual(byTest('one strong, one weak'), []);
+  assert.deepEqual(byTest('both weak'), ['TT-102']);
+});
+
+test('a Python test skipped by a decorator above the def is not reported as having no assertion', (context) => {
+  const file = fixture(context, 'test_later.py', [
+    '@pytest.mark.skip',
+    'def test_skipped():',
+    '    run()',
+    '',
+    "@pytest.mark.skip(reason='later')",
+    'def test_skipped_with_reason():',
+    '    run()',
+    '',
+    'class TestLater(unittest.TestCase):',
+    "    @unittest.skip('later')",
+    '    def test_method(self):',
+    '        run()',
+    '',
+    'def test_runs():',
+    '    run()',
+  ]);
+  const flagged = scan([file]).candidates.filter((candidate) => candidate.ruleId === 'TT-101').map((candidate) => candidate.test);
+
+  assert.deepEqual(flagged, ['test_runs'], 'only the test that really has no assertion and is not skipped');
+});
+
+test('the words ticket and acceptance criteria only count in comments, but a ticket ID counts anywhere', (context) => {
+  const file = fixture(context, 'booking.test.ts', [
+    "it('books a ticket', () => {",
+    '  const ticket = book("a");',
+    '  expect(ticket.id).toBe(3);',
+    '});',
+    "it('checks the fee', () => {",
+    '  // ticket cleanup: remove after the release',
+    '  expect(fee(100)).toBe(3);',
+    '});',
+    "it('rounds up', () => {",
+    '  expect(fee(101)).toBe(4); // acceptance criteria 3',
+    '});',
+    "it('PAY-42 charges the fee', () => {",
+    '  expect(fee(100)).toBe(3);',
+    '});',
+  ]);
+  const hinted = scan([file]).candidates.filter((candidate) => candidate.ruleId === 'TT-108').map((candidate) => candidate.test);
+
+  assert.deepEqual(hinted, ['checks the fee', 'rounds up', 'PAY-42 charges the fee']);
+});
+
 test('only test files are read, other languages are listed as unchecked, and C# tests are not judged', (context) => {
   const source = fixture(context, 'cart.ts', ['export const total = (xs: number[]) => xs.length;']);
   const csharp = fixture(context, 'CartTests.cs', ['[Fact]', 'public void Runs() { Total(cart); }']);
@@ -214,6 +318,16 @@ test('only test files are read, other languages are listed as unchecked, and C# 
   assert.deepEqual(report.tests, []);
   assert(report.coverage.unchecked.some((entry) => entry.path === go.path));
   assert.match(report.coverage.line, /Coverage/);
+});
+
+test('coverage lists the test files read, so a change with no tests reports nothing checked', (context) => {
+  const source = fixture(context, 'cart.ts', ['export const total = (xs: number[]) => xs.length;']);
+  const noTests = scan([source]);
+  const withTest = scan([source, fixture(context, 'cart.test.ts', ["it('totals', () => {", '  expect(total([1])).toBe(1);', '});'])]);
+
+  assert.deepEqual(noTests.coverage.checked, {});
+  assert.match(noTests.coverage.line, /nothing in a supported language/);
+  assert.deepEqual(withTest.coverage.checked, { TypeScript: 1 });
 });
 
 test('scanner keeps the collection metadata and says it never edits anything', (context) => {

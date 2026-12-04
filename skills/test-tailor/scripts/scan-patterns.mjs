@@ -50,18 +50,23 @@ const WEAK = /\b(?:toBeTruthy|toBeFalsy|toBeDefined|assertTrue|assertIsNotNone)\
 
 function loosenedMatcherLeads(path, added, removed) {
   const leads = [];
-  const strongRemoved = removed.filter((change) => STRONG.test(change.text));
-  const weakAdded = added.filter((change) => WEAK.test(change.text) && !STRONG.test(change.text));
-  const pairs = Math.min(strongRemoved.length, weakAdded.length);
-  for (let index = 0; index < pairs; index += 1) {
-    leads.push({
-      ruleId: 'TT-107',
-      severity: 'loose',
-      path,
-      line: weakAdded[index].line,
-      description: 'An assertion was replaced by a weaker one in this edit; check the test still fails when the code is wrong',
-      evidence: `was: ${strongRemoved[index].text.trim().slice(0, 110)} | now: ${weakAdded[index].text.trim().slice(0, 110)}`,
-    });
+  // A removed and an added assertion are only a swap when they sit in the same hunk (the diff is --unified=0, so a hunk is
+  // one run of changed lines). Changes with no hunk number, such as hand-built input, count as one group.
+  const byHunk = (changes) => changes.reduce((groups, change) => groups.set(change.hunk ?? 0, [...(groups.get(change.hunk ?? 0) ?? []), change]), new Map());
+  const weakByHunk = byHunk(added.filter((change) => WEAK.test(change.text) && !STRONG.test(change.text)));
+  for (const [hunk, removedInHunk] of byHunk(removed.filter((change) => STRONG.test(change.text)))) {
+    const weakAdded = weakByHunk.get(hunk) ?? [];
+    const pairs = Math.min(removedInHunk.length, weakAdded.length);
+    for (let index = 0; index < pairs; index += 1) {
+      leads.push({
+        ruleId: 'TT-107',
+        severity: 'loose',
+        path,
+        line: weakAdded[index].line,
+        description: 'An assertion was replaced by a weaker one in this edit; check the test still fails when the code is wrong',
+        evidence: `was: ${removedInHunk[index].text.trim().slice(0, 110)} | now: ${weakAdded[index].text.trim().slice(0, 110)}`,
+      });
+    }
   }
   return leads;
 }
@@ -81,7 +86,12 @@ for (const file of report.files) {
   for (const lead of loosenedMatcherLeads(file.path, added, removed)) addCandidate(lead);
 }
 
-const coverage = summarizeCoverage(report.files);
+// "Checked" is the test files this tool read, not every changed file, so a diff with no tests reports nothing checked.
+// "Unchecked" still lists every file in an unsupported language.
+const coverage = {
+  ...summarizeCoverage(report.files),
+  checked: summarizeCoverage(report.files.filter((file) => !isExcluded(file.path) && isTestFile(file.path))).checked,
+};
 process.stdout.write(`${JSON.stringify({
   candidates,
   tests,
