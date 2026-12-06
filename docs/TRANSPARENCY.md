@@ -10,7 +10,7 @@ Swag Scan is meant to be read before it is trusted. This page lists every comman
 | Do the scripts use the network? | **No.** There is no `http`, `https`, `net` or `fetch` call and no URL in any script. The live view is a self-contained page that re-reads a local file. |
 | Is there telemetry? | **No.** There is no network code to send any. |
 | Does my code leave my machine? | **The scripts send nothing anywhere.** The three reviewers are Claude Code subagents, so the changed lines and nearby code they read are seen by the model your Claude Code session already uses, under your own Claude Code account and data settings. |
-| Does it change my repository? | The `/swag-scan:run` command writes only inside `.swag-scan/`, with one exception: when git does not already ignore that folder, the first run adds the line `.swag-scan/` to your clone's own `.git/info/exclude` (local only, never committed) and says so. `/swag-scan:config` writes only `~/.swag-scan/settings.json`. `swag-scan doctor` writes nothing. Only the **Inspector** can edit source files, and only when auto-fix is on. The first run changes no tracked or working-tree files. |
+| Does it change my repository? | The `/swag-scan:run` command writes only inside `.swag-scan/`, with one exception: when git does not already ignore that folder, the first run adds the line `.swag-scan/` to your clone's own `.git/info/exclude` (local only, never committed) and says so. `/swag-scan:config` writes only `~/.swag-scan/settings.json`. `swag-scan doctor` writes nothing. Only the **Inspector** can edit source files, and only when auto-fix is on. The scan step changes no tracked or working-tree files. With auto-fix on, the Inspector may edit files afterwards, and the report says auto-fix was on, lists every file it edited and shows the diff. |
 
 ## Commands the scripts run
 
@@ -29,6 +29,7 @@ The scripts call `git` with an argument list, not through a shell. Nothing here 
 | `git diff --no-ext-diff --unified=0 <base> --` | Read only the lines you changed |
 | `git diff --name-only -z <base> --` | Count changed files |
 | `git diff --quiet HEAD` | Decide whether a stored review can be reused (not with uncommitted changes) |
+| `git diff --no-color --no-ext-diff HEAD -- <files>` | Show the edits auto-fix made in the report, only for files the Inspector says it edited |
 | `git ls-files --others --exclude-standard -z` | Include untracked, non-ignored text files |
 | `git ls-files -z` | Match changed files against tracked ones |
 | `git grep -n -w -F --untracked -e <symbol> -- <paths>` | Find callers of a changed function |

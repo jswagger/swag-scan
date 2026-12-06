@@ -2,6 +2,17 @@
 
 Swag Scan follows [semantic versioning](https://semver.org). It is in beta, so it stays below 1.0.0: a new feature or a change that renames or removes something raises the minor number (0.1.0 to 0.2.0), and a fix, docs or chore change raises the patch number (0.1.0 to 0.1.1). The version lives in `.claude-plugin/plugin.json`, and every pull request raises it and adds an entry here, newest first.
 
+## 0.12.1 - SS-129
+
+Fixes from a real Swift run, where a "report-only" run edited a source file and some report lines were misleading.
+
+- **Honest mode label.** With auto-fix on, the scan header now says so ("scripts report-only · auto-fix ON, so the Inspector may edit files in the review step") instead of just "report-only". `summary.json` records `mode: "auto-fix"` in that case.
+- **The report shows what auto-fix changed.** Every report says whether auto-fix was on or off. When the Inspector edited files, the report lists them and shows the diff (capped at 300 lines) under "Done for you".
+- **Auto-fix never changes behavior.** The Inspector's instructions now rule out fixes that alter what the code does, such as turning a force unwrap into a `guard` that returns early. Those are reported for you to decide.
+- **No stale cache after auto-fix.** A review in which the Inspector edited files is no longer stored for reuse, so undoing the edits cannot bring back a report that says they were made.
+- **Guessed tickets are labelled.** When the ticket id only came from the branch name and no ticket file was found, the scan summary and the report header say so, and that no acceptance criteria were checked.
+- **Grammar.** "1 item that need your decision" now reads "1 item that needs your decision".
+
 ## 0.12.0 - SS-108
 
 Test Tailor: a new tool that judges whether the unit tests in your change are worth keeping.

@@ -39,7 +39,7 @@ Each agent hands in its judged findings in one shared shape, saved by `skills/re
 | --- | --- |
 | `needs-decision` | The developer must weigh it. The default, and the only one the Analyst and Security Guard can use (they are report-only). |
 | `auto-fixed` | The Inspector fixed it. Needs a `fixNote`. Listed in the report, not commented on in a review view. |
-| `would-auto-fix` | A safe fix exists but auto-fix was off for this run (for example the first, report-only run). |
+| `would-auto-fix` | A safe fix exists but auto-fix was off for this run (for example a run with auto-fix off). |
 
 Other fields: `title`, `rule`, `file` and `line` (the line in the new version of the file, or a `locations` list), `flaggedText` (the exact code on that line, so the finding can be found again after fixes), `confidence`, and `voiceLine` (the agent's one-sentence voice, kept apart from the facts). The Analyst can hand in Bug Hunter's own findings file with `--format bug-hunter`: probable bugs become critical, suspicious items become design issues.
 

@@ -106,7 +106,7 @@ test('the ticket is found from the branch name and reported', (context) => {
 test('a missing ticket folder is one short line, not a failure', (context) => {
   const repo = fixture(context);
   const summary = runScan({ repo, ticketDir: join(repo, 'nowhere') });
-  assert.match(summary.text, /Ticket PROJ-123: No PROJ-123\.xml, PROJ-123\.md or PROJ-123\.txt found/);
+  assert.match(summary.text, /Ticket PROJ-123 \(guessed from the branch name\): No PROJ-123\.xml, PROJ-123\.md or PROJ-123\.txt found/);
 });
 
 test('unsupported languages show as unchecked in the summary', (context) => {
@@ -361,4 +361,24 @@ test('a change to the Inspector\'s second tool is never served from the first to
   writeFileSync(config, original.replace('"maxSetupLines": 15', '"maxSetupLines": 9'));
   const changed = runScan({ repo }).agents.find((agent) => agent.id === 'inspector').cache.key;
   assert.notEqual(changed, first, 'Test Tailor\'s settings are part of the Inspector\'s cache key');
+});
+
+test('SS-129: with auto-fix on, the scan label and summary say the Inspector may edit files', (context) => {
+  const repo = fixture(context);
+  const log = [];
+  const summary = runScan({ repo, base: 'main', fresh: true, settings: { autoFix: true }, log: (line) => log.push(line) });
+  assert.equal(summary.mode, 'auto-fix');
+  assert.match(log.find((line) => line.startsWith('Scanning')), /· scripts report-only · auto-fix ON, so the Inspector may edit files in the review step · this step uses no model tokens/);
+  assert.match(summary.text.split('\n')[0], /auto-fix ON, so the Inspector may edit files in the review step$/);
+
+  const off = runScan({ repo, base: 'main', fresh: true, settings: { autoFix: false } });
+  assert.equal(off.mode, 'report-only');
+  assert.match(off.text.split('\n')[0], /· report-only$/);
+});
+
+test('SS-129: a ticket id guessed from the branch name is labelled as a guess, with no criteria checked', (context) => {
+  const repo = fixture(context, { branch: 'feature/HW-12817' });
+  const lines = runScan({ repo, base: 'main', fresh: true }).text.split('\n');
+  const ticket = lines.find((line) => line.startsWith('Ticket'));
+  assert.match(ticket, /^Ticket HW-12817 \(guessed from the branch name\): .*No acceptance criteria were checked\.$/);
 });

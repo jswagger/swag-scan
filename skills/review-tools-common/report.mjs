@@ -5,6 +5,7 @@
 //   .swag-scan/run/ticket-report.json      the ticket's id, source and title, for the report header
 // It never says a change is "clean": it says what was reported and what could not be checked.
 
+import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { storeCache } from './cache.mjs';
@@ -45,7 +46,7 @@ function agentState(agent, report) {
   return { state: 'missing', text: `⚠ Did not report: ${plural(agent.leads, 'lead')} found, but no findings were saved. Treat this agent's area as not reviewed.` };
 }
 
-export function buildReport({ summary, findings, ticket }, { now = new Date() } = {}) {
+export function buildReport({ summary, findings, ticket }, { now = new Date(), autoFixDiff = null } = {}) {
   const agents = summary.agents.map((agent) => {
     const state = agentState(agent, findings[agent.id]);
     // An agent with several tools applied the rules of each one, counted against the files that tool read: the first tool's
@@ -66,6 +67,8 @@ export function buildReport({ summary, findings, ticket }, { now = new Date() } 
   const decisions = all.filter((f) => f.disposition === 'needs-decision').sort(byOrder);
   const fixed = all.filter((f) => f.disposition === 'auto-fixed').sort(byOrder);
   const wouldFix = all.filter((f) => f.disposition === 'would-auto-fix').sort(byOrder);
+  // Auto-fix is the one thing that can change the developer's files, so the report always says whether it was on and what was edited.
+  const editedFiles = [...new Set(fixed.flatMap((f) => f.locations.map((place) => place.file)))];
 
   // One entry per distinct coverage line, naming the agents it applies to.
   const coverageByLine = new Map();
@@ -93,7 +96,7 @@ export function buildReport({ summary, findings, ticket }, { now = new Date() } 
   let nextStep;
   const firstCritical = decisions.find((f) => f.severity === 'critical');
   if (firstCritical) nextStep = `Start with ${firstCritical.id}: ${firstCritical.title}.`;
-  else if (decisions.length) nextStep = `Work through the ${plural(decisions.length, 'item')} that need your decision, top to bottom.`;
+  else if (decisions.length) nextStep = `Work through the ${plural(decisions.length, 'item')} that ${decisions.length === 1 ? 'needs' : 'need'} your decision, top to bottom.`;
   else if (incomplete.length || unchecked.size) nextStep = `No findings were reported, but ${incomplete.length ? `${incomplete.map((a) => a.name).join(' and ')} did not report` : `${plural(unchecked.size, 'file')} could not be checked`}. Look at Coverage before you rely on that.`;
   else nextStep = 'No findings from the agents that ran. See Coverage for what they could and could not read.';
 
@@ -103,6 +106,9 @@ export function buildReport({ summary, findings, ticket }, { now = new Date() } 
     branch: summary.branch, head: summary.head, base: summary.base,
     modelTokensInPass1: summary.modelTokens ?? 0,
     ticket: ticket ? { id: ticket.id, source: ticket.source, title: ticket.title } : null,
+    // An id with no ticket file behind it was only guessed from the branch name, so nothing was checked against criteria.
+    guessedTicket: !ticket && summary.ticket?.id ? summary.ticket.id : null,
+    autoFix: { enabled: summary.settings?.autoFix === true || fixed.length > 0, files: editedFiles, diff: autoFixDiff?.text ?? null, diffTruncated: autoFixDiff?.truncated ?? false },
     agents, counts, decisions, fixed, wouldFix,
     coverage: { lines: coverageLines, unchecked: [...unchecked].map(([path, language]) => ({ path, language })) },
     nextStep,
@@ -124,9 +130,23 @@ function table(findings) {
   return ['| # | Severity | Item |', '| --- | --- | --- |', ...findings.map((f) => `| ${f.id} | ${tag(f.severity)} | ${itemCell(f)} |`)].join('\n');
 }
 
-function fenced(text) {
+function fenced(text, language = '') {
   const fence = '`'.repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map((m) => m[0].length + 1)));
-  return `${fence}\n${text}\n${fence}`;
+  return `${fence}${language}\n${text}\n${fence}`;
+}
+
+const DIFF_LINE_LIMIT = 300;
+
+/** The edits auto-fix left in the working tree, from read-only `git diff`. Capped so a big edit cannot flood the report. */
+export function diffOfEditedFiles(repo, files) {
+  if (!files.length) return null;
+  try {
+    const text = execFileSync('git', ['diff', '--no-color', '--no-ext-diff', 'HEAD', '--', ...files], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trimEnd();
+    const lines = text.split('\n');
+    return lines.length > DIFF_LINE_LIMIT ? { text: lines.slice(0, DIFF_LINE_LIMIT).join('\n'), truncated: true } : { text, truncated: false };
+  } catch {
+    return null; // the report still lists the files; only the diff is missing
+  }
 }
 
 function detail(finding) {
@@ -146,18 +166,30 @@ export function renderMarkdown(report) {
   const out = [];
   const base = report.base ? `${report.base.ref}${report.base.autoDetected ? ' (auto-detected)' : ''}` : 'no base found';
   out.push(`# Swag Scan report: ${report.branch ?? 'detached HEAD'} vs ${base}`, '');
-  out.push([report.head ? `commit \`${report.head.slice(0, 7)}\`` : '', report.ticket ? `ticket ${report.ticket.id}${report.ticket.title && !report.ticket.title.startsWith(report.ticket.id) ? ` (${report.ticket.title})` : report.ticket.title ? ` (${report.ticket.title.slice(report.ticket.id.length).replace(/^[:\s-]+/, '')})` : ''}` : 'no ticket'].filter(Boolean).join(' · '), '');
+  out.push([report.head ? `commit \`${report.head.slice(0, 7)}\`` : '', report.ticket ? `ticket ${report.ticket.id}${report.ticket.title && !report.ticket.title.startsWith(report.ticket.id) ? ` (${report.ticket.title})` : report.ticket.title ? ` (${report.ticket.title.slice(report.ticket.id.length).replace(/^[:\s-]+/, '')})` : ''}` : `no ticket${report.guessedTicket ? ` (${report.guessedTicket} is only a guess from the branch name, and no ticket file was found)` : ''}`].filter(Boolean).join(' · '), '');
 
   const { counts } = report;
   out.push(counts.needsDecision
     ? `**${plural(counts.needsDecision, 'item')} ${counts.needsDecision === 1 ? 'needs' : 'need'} your decision** (${counts.critical} critical, ${counts.design} design, ${counts.minor} minor).${counts.autoFixed ? ` ${counts.autoFixed} fixed for you.` : ''}${counts.wouldAutoFix ? ` ${counts.wouldAutoFix} would have been fixed with auto-fix on.` : ''}`
     : `**Nothing needs your decision.**${counts.autoFixed ? ` ${counts.autoFixed} fixed for you.` : ''} This is not a statement that the code is clean: see Coverage.`, '');
   out.push(`**Next:** ${report.nextStep}`, '');
+  out.push(report.autoFix.enabled
+    ? `**Auto-fix: on.** The Inspector may edit files.${report.autoFix.files.length ? ` It edited ${plural(report.autoFix.files.length, 'file')}: ${report.autoFix.files.map((file) => `\`${file}\``).join(', ')}. The diff is under "Done for you".` : ' It recorded no edits.'}`
+    : '**Auto-fix: off.** The Inspector did not edit any files.', '');
 
   out.push('## Needs your decision', '');
   out.push(report.decisions.length ? table(report.decisions) : 'None reported.', '');
 
-  if (report.fixed.length) out.push('## Done for you', '', table(report.fixed), '');
+  if (report.fixed.length) {
+    out.push('## Done for you', '', table(report.fixed), '');
+    out.push('**What changed in your files** (edits the Inspector recorded; run `git status` to see everything in your working tree):', '');
+    if (report.autoFix.diff) {
+      out.push(fenced(report.autoFix.diff, 'diff'), '');
+      if (report.autoFix.diffTruncated) out.push(`The diff is cut off after ${DIFF_LINE_LIMIT} lines. Run \`git diff\` for the rest.`, '');
+    } else {
+      out.push('No uncommitted change was found in those files (already committed, or untracked), so there is no diff to show. Check `git diff` and `git log`.', '');
+    }
+  }
   if (report.wouldFix.length) out.push('## Would have been fixed (auto-fix was off)', '', 'Low-risk items with a safe fix. Nothing was changed.', '', table(report.wouldFix), '');
 
   out.push('## Who looked at what', '', '| Agent | Result |', '| --- | --- |', ...report.agents.map((agent) => `| ${agent.name} | ${cell(agent.text)} |`), '');
@@ -183,7 +215,8 @@ export function renderMarkdown(report) {
  */
 export function writeReport({ runDir, repo, now = new Date() }) {
   const run = loadRun(runDir);
-  const report = buildReport(run, { now });
+  const fixedFiles = [...new Set(Object.values(run.findings).flatMap((entry) => (entry?.findings ?? []).filter((f) => f.disposition === 'auto-fixed').flatMap((f) => (f.locations ?? (f.file ? [{ file: f.file }] : [])).map((place) => place.file))))];
+  const report = buildReport(run, { now, autoFixDiff: diffOfEditedFiles(repo, fixedFiles) });
   const markdown = renderMarkdown(report);
 
   const keepDir = join(repo, '.swag-scan', 'reports', (run.summary.head ?? 'unknown').slice(0, 7));
@@ -203,7 +236,8 @@ export function writeReport({ runDir, repo, now = new Date() }) {
     if (!existsSync(findingsPath)) continue;
     const keptFindings = join(keepDir, `findings-${agent.id}.json`);
     copyFileSync(findingsPath, keptFindings);
-    if (agent.cache?.cacheable && agent.cache.key) {
+    // An agent that edited files is not cached: its stored report describes edits that may be undone by the next run.
+    if (agent.cache?.cacheable && agent.cache.key && !report.fixed.some((finding) => finding.agent === agent.id)) {
       const state = report.agents.find((entry) => entry.id === agent.id);
       storeCache({ tool: agent.tool, key: agent.cache.key, reports: [kept.markdown, keptFindings], summary: `${agent.name}: ${state.text}`, repo, now });
       cached.push(agent.id);
