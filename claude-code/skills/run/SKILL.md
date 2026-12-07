@@ -7,7 +7,7 @@ allowed-tools: Bash(swag-scan *)
 
 # Swag Scan
 
-Run the whole review for the current branch. Do not ask the user anything: the settings come from the config that `/swag-scan:config` saved, and the arguments given are all that is typed. `/swag-scan:run` on its own is a normal run with no ticket; `/swag-scan:run your_ticket_Id` adds a Jira ticket's acceptance criteria as context. The first run changes no files in the repository, apart from adding `.swag-scan/` to the clone's own `.git/info/exclude` so the tool's folder stays out of `git status`.
+Run the whole review for the current branch. Do not ask the user anything: the settings come from the config that `/swag-scan:config` saved, and the arguments given are all that is typed. `/swag-scan:run` on its own is a normal run with no ticket; `/swag-scan:run your_ticket_Id` adds a Jira ticket's acceptance criteria as context. The scan step changes no files in the repository, apart from adding `.swag-scan/` to the clone's own `.git/info/exclude` so the tool's folder stays out of `git status`. With auto-fix on, the Inspector may edit files later in the review step, and the report lists each edited file with its diff, so never describe a run with auto-fix on as one that changed nothing.
 
 ## 0. Read the config, then the live view
 

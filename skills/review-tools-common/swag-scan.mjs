@@ -350,10 +350,15 @@ function withSecondaryTool(first, next) {
   };
 }
 
+/** The scripts never edit files, but the Inspector can when auto-fix is on, so the label has to say which. */
+function modeLabel(autoFix) {
+  return autoFix ? 'scripts report-only · auto-fix ON, so the Inspector may edit files in the review step' : 'report-only';
+}
+
 export function renderSummary(summary) {
   const lines = [];
   const base = summary.base ? `${summary.base.ref}${summary.base.autoDetected ? ' (auto-detected)' : ''}` : 'no base found';
-  lines.push(`Swag Scan: ${summary.branch ?? 'detached HEAD'} vs ${base} · report-only`);
+  lines.push(`Swag Scan: ${summary.branch ?? 'detached HEAD'} vs ${base} · ${modeLabel(summary.settings?.autoFix)}`);
   if (summary.usedDefaults) lines.push('No config is saved yet, so this run used the defaults. Run /swag-scan:config to choose your own.');
   if (summary.noSupportedLanguage) {
     lines.push(`None of your changed files are in a language Swag Scan reviews (${SUPPORTED_LANGUAGES}), so ${summary.totalLeads ? 'only the checks on build files, workflows and secrets can find anything' : 'no reviewer will run'}.`);
@@ -382,7 +387,11 @@ export function renderSummary(summary) {
   }
   const ticket = summary.ticket;
   if (ticket?.found) lines.push(`Ticket ${ticket.id} (from ${ticket.source}): ${plural(ticket.criteria, 'acceptance criterion', 'acceptance criteria')}${ticket.repositories.length ? `, ${plural(ticket.repositories.length, 'repository', 'repositories')}` : ''}`);
-  else if (ticket?.notes?.length) lines.push(`Ticket${ticket.id ? ` ${ticket.id}` : ''}: ${ticket.notes[0].replace(/^Cannot look up \S+: /, '').split('. ')[0].replace(/\.$/, '')}.`);
+  else if (ticket?.notes?.length) {
+    const note = ticket.notes[0].replace(/^Cannot look up \S+: /, '').split('. ')[0].replace(/\.$/, '');
+    // An id here was only guessed from the branch name (a ticket the user names that cannot be read stops the run), so say so.
+    lines.push(ticket.id ? `Ticket ${ticket.id} (guessed from the branch name): ${note}. No acceptance criteria were checked.` : `Ticket: ${note}.`);
+  }
   lines.push(`Leads come from scripts and are not verified findings. Details: ${summary.runDir}`);
   return lines.join('\n');
 }
@@ -419,7 +428,7 @@ export function runScan({ repo = process.cwd(), base, ticket, ticketDir, agents,
 
   if (ensureLocalExclude(root)) log('Added .swag-scan/ to .git/info/exclude (this clone only), so Swag Scan\'s files stay out of git status.');
   if (usedDefaults) log('No config saved yet: using the defaults (branch auto-detected, live view on, auto-fix off). Run /swag-scan:config to choose your own.');
-  log(`Scanning with scripts: ${crew.map((agent) => agent.name).join(', ')} · report-only · this step uses no model tokens`);
+  log(`Scanning with scripts: ${crew.map((agent) => agent.name).join(', ')} · ${modeLabel(settings?.autoFix)} · this step uses no model tokens`);
   emit(runDir, { kind: 'run-started', phase: 'scan', steps: crew.length, label: 'scan' });
   refreshDashboardPage(join(root, '.swag-scan'));
   const results = [];
@@ -460,7 +469,7 @@ export function runScan({ repo = process.cwd(), base, ticket, ticketDir, agents,
     repo: root,
     branch,
     head,
-    mode: 'report-only',
+    mode: settings?.autoFix ? 'auto-fix' : 'report-only', // the scripts only report; 'auto-fix' means the Inspector may edit files later
     modelTokens: 0,
     ...(settings ? { settings } : {}),
     ...(usedDefaults ? { usedDefaults: true } : {}),

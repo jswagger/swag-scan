@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { buildFindingsReport } from '../findings.mjs';
-import { buildReport, renderMarkdown } from '../report.mjs';
+import { buildReport, diffOfEditedFiles, renderMarkdown } from '../report.mjs';
 import { reportScan, runScan } from '../swag-scan.mjs';
 import { saveFindings } from '../save-findings.mjs';
 
@@ -187,6 +187,88 @@ test('end to end: scan, save findings, build the report, and the next scan knows
   assert(existsSync(guard.cache.reports[0]));
   assert.equal(second.agents.find((a) => a.id === 'analyst').cache.hit, false, 'only reviewed agents are remembered');
   assert.match(second.text, /Security Guard \(Security Auditor\): \d+ leads? in \d+ files? · already reviewed at this commit/);
+});
+
+const fixedFinding = (extra = {}) => finding({ severity: 'minor', title: 'Force unwrap', evidence: undefined, file: 'Form.swift', line: 7, disposition: 'auto-fixed', fixNote: 'Changed Form.swift line 7.', ...extra });
+
+test('SS-129: the report says auto-fix was off, and never claims edits it did not record', () => {
+  const markdown = renderMarkdown(buildReport({ summary: { ...summary([agent(1)]), settings: { autoFix: false } }, findings: {} }, { now: NOW }));
+  assert.match(markdown, /\*\*Auto-fix: off\.\*\* The Inspector did not edit any files\./);
+  assert.doesNotMatch(markdown, /What changed in your files/);
+});
+
+test('SS-129: with auto-fix on, the report lists the edited files and shows the diff', () => {
+  const diff = { text: 'diff --git a/Form.swift b/Form.swift\n-let x = a!\n+guard let x = a else { return }', truncated: false };
+  const report = buildReport({
+    summary: { ...summary([agent(1)]), settings: { autoFix: true } },
+    findings: { inspector: saved('inspector', { findings: [fixedFinding()] }) },
+  }, { now: NOW, autoFixDiff: diff });
+  const markdown = renderMarkdown(report);
+  assert.deepEqual(report.autoFix.files, ['Form.swift']);
+  assert.match(markdown, /\*\*Auto-fix: on\.\*\* The Inspector may edit files\. It edited 1 file: `Form\.swift`\./);
+  assert.match(markdown, /## Done for you[\s\S]*\*\*What changed in your files\*\*[\s\S]*```diff\ndiff --git a\/Form\.swift/);
+  assert.match(markdown, /git status/, 'points at git status for anything the Inspector did not record');
+  assert.doesNotMatch(markdown, /cut off/);
+  assert.match(renderMarkdown(buildReport({ summary: summary([agent(1)]), findings: { inspector: saved('inspector', { findings: [fixedFinding()] }) } }, { now: NOW, autoFixDiff: { ...diff, truncated: true } })), /The diff is cut off after 300 lines/);
+});
+
+test('SS-129: a recorded edit still shows auto-fix as on, and says plainly when there is no diff to show', () => {
+  const markdown = renderMarkdown(buildReport({ summary: summary([agent(1)]), findings: { inspector: saved('inspector', { findings: [fixedFinding()] }) } }, { now: NOW }));
+  assert.match(markdown, /\*\*Auto-fix: on\.\*\*/);
+  assert.match(markdown, /No uncommitted change was found in those files/);
+});
+
+test('SS-129: a ticket id guessed from the branch name is labelled as a guess in the header', () => {
+  const guessed = { ...summary([agent(0)]), ticket: { found: false, id: 'HW-12817', notes: ['No ticket file found.'] } };
+  assert.match(renderMarkdown(buildReport({ summary: guessed, findings: {} }, { now: NOW })), /no ticket \(HW-12817 is only a guess from the branch name, and no ticket file was found\)/);
+  assert.doesNotMatch(renderMarkdown(buildReport({ summary: summary([agent(0)]), findings: {} }, { now: NOW })), /guess/);
+});
+
+test('SS-129: the next step uses the right verb for one item and for several', () => {
+  const one = buildReport({ summary: summary([agent(1)]), findings: { inspector: saved('inspector', { findings: [finding({ severity: 'minor', evidence: undefined })] }) } }, { now: NOW });
+  assert.match(one.nextStep, /the 1 item that needs your decision/);
+  const two = buildReport({ summary: summary([agent(1)]), findings: { inspector: saved('inspector', { findings: [finding({ severity: 'minor', evidence: undefined }), finding({ severity: 'minor', evidence: undefined, title: 'Other' })] }) } }, { now: NOW });
+  assert.match(two.nextStep, /the 2 items that need your decision/);
+});
+
+test('SS-129: diffOfEditedFiles shows the uncommitted edit, limits long diffs, and returns nothing without files', (context) => {
+  const repo = mkdtempSync(join(tmpdir(), 'swag-diff-'));
+  context.after(() => rmSync(repo, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd: repo, stdio: 'pipe' });
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.email', 't@example.com');
+  git('config', 'user.name', 't');
+  writeFileSync(join(repo, 'Form.swift'), 'let x = a!\n');
+  writeFileSync(join(repo, 'Other.swift'), 'let y = 1\n');
+  git('add', '.');
+  git('commit', '-qm', 'base');
+  writeFileSync(join(repo, 'Form.swift'), 'guard let x = a else { return }\n');
+  writeFileSync(join(repo, 'Other.swift'), 'let y = 2\n');
+
+  const shown = diffOfEditedFiles(repo, ['Form.swift']);
+  assert.match(shown.text, /-let x = a!/);
+  assert.match(shown.text, /\+guard let x = a else \{ return \}/);
+  assert.doesNotMatch(shown.text, /Other\.swift/, 'only the files the Inspector named');
+  assert.equal(shown.truncated, false);
+
+  writeFileSync(join(repo, 'Form.swift'), `${Array.from({ length: 400 }, (_, i) => `line ${i}`).join('\n')}\n`);
+  const long = diffOfEditedFiles(repo, ['Form.swift']);
+  assert.equal(long.truncated, true);
+  assert.equal(long.text.split('\n').length, 300);
+
+  assert.equal(diffOfEditedFiles(repo, []), null);
+  assert.equal(diffOfEditedFiles(join(repo, 'missing'), ['Form.swift']), null, 'a failed git call leaves the diff out and keeps the report');
+});
+
+test('SS-129: an agent that edited files is not cached, so undoing the edit cannot bring back a report that says it was made', (context) => {
+  const repo = repoWithFeature(context);
+  const runDir = join(repo, '.swag-scan', 'run');
+  runScan({ repo });
+  saveFindings({ agent: 'security-guard', runDir, text: JSON.stringify({ findings: [finding({ file: 'app.js', line: 2 })] }) });
+  saveFindings({ agent: 'inspector', runDir, text: JSON.stringify({ findings: [fixedFinding({ file: 'app.js', line: 2 })] }) });
+  const result = reportScan({ repo });
+  assert(result.cached.includes('security-guard'));
+  assert(!result.cached.includes('inspector'), 'the Inspector edited a file, so its review is not stored');
 });
 
 test('the report command: markdown on stdout, a plain error without a scan, JSON on request', (context) => {
