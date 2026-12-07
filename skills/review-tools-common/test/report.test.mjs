@@ -101,7 +101,7 @@ test('each agent is described honestly: reviewed, no leads, already reviewed, no
   assert.deepEqual(report.agents.map((entry) => entry.state), ['missing', 'no-leads', 'cached']);
   const markdown = renderMarkdown(report);
   assert.match(markdown, /\| Analyst \| ⚠ Did not report: 4 leads found, but no findings were saved\./);
-  assert.match(markdown, /\| Inspector \| No leads, so no model review\. This is not a check that the code is sound\. 11 rules applied\. \|/);
+  assert.match(markdown, /\| Inspector \| No leads, so no model review\. This is not a check that the code is sound\. 8 rules applied\. \|/);
   assert.match(markdown, /\| Security Guard \| Already reviewed at this commit\. Earlier report: \/r\/report\.md\./);
   assert.match(markdown, /Analyst did not report/);
 
@@ -213,9 +213,23 @@ test('who looked at what says how many rules each agent applied to the languages
   }, { now: NOW });
   const markdown = renderMarkdown(report);
   assert.match(markdown, /\| Analyst \|[^\n]*9 rules applied\. \|/);
-  assert.match(markdown, /\| Inspector \|[^\n]*No leads[^\n]*9 rules applied\. \|/);
+  assert.match(markdown, /\| Inspector \|[^\n]*No leads[^\n]*6 rules applied\. \|/);
   assert.match(markdown, /\| Security Guard \|[^\n]*3 rules applied\. \|/);
   assert.equal(report.agents[0].rulesApplied, 9);
+});
+
+test('each tool of a multi-tool agent is counted against the files it read itself', () => {
+  const inspector = (testTailorCoverage) => agent(1, {
+    tools: ['code-sweeper', 'test-tailor'],
+    leads: 0,
+    alsoTools: [{ tool: 'test-tailor', leads: 0, files: {}, coverage: testTailorCoverage }],
+  });
+  const rulesOf = (testTailorCoverage) => buildReport({ summary: summary([inspector(testTailorCoverage)]), findings: {} }, { now: NOW }).agents[0].rulesApplied;
+
+  assert.equal(rulesOf({ checked: { JavaScript: 1 }, unchecked: [], line: 'Coverage: Checked: JavaScript (1 file).' }), 8 + 9, 'Test Tailor read a JavaScript test file');
+  assert.equal(rulesOf({ checked: {}, unchecked: [], line: 'Coverage: Checked: nothing in a supported language.' }), 8, 'Test Tailor read no tests, so only Code Sweeper applied rules');
+  assert.equal(rulesOf({ checked: { 'C#': 1 }, unchecked: [], line: 'Coverage: Checked: C# (1 file).' }), 8, 'Test Tailor does not judge C# tests');
+  assert.equal(rulesOf(undefined), 8, 'a tool with no coverage of its own is not counted');
 });
 
 test('no rule count is claimed when nothing in a supported language was read', () => {
