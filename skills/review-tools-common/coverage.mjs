@@ -44,13 +44,14 @@ export function summarizeCoverage(files = []) {
   const checked = {};
   const unchecked = [];
   let nonCode = 0;
+  const nonCodeFiles = [];
   for (const file of files) {
     const language = supportedLanguage(file.path);
     if (language) checked[language] = (checked[language] ?? 0) + 1;
-    else if (isNonCode(file.path)) nonCode += 1;
+    else if (isNonCode(file.path)) { nonCode += 1; nonCodeFiles.push(file.path); }
     else unchecked.push({ path: file.path, language: unsupportedLanguage(file.path) });
   }
-  return { checked, unchecked, nonCode, fileCount: files.length };
+  return { checked, unchecked, nonCode, nonCodeFiles, fileCount: files.length };
 }
 
 const plural = (count) => `${count} ${count === 1 ? 'file' : 'files'}`;
@@ -66,6 +67,11 @@ export function renderCoverageLine(coverage) {
     const languages = [...new Set(coverage.unchecked.map((file) => file.language))].sort();
     parts.push(`⚪ Unchecked: ${plural(coverage.unchecked.length)} in ${languages.join(', ')} (not a supported language, so not reviewed)`);
   }
-  if (coverage.nonCode) parts.push(`${plural(coverage.nonCode)} of data or docs, not code`);
+  if (coverage.nonCode) {
+    // Name the files (up to three) so "data or docs" is never an unexplained number.
+    const names = (coverage.nonCodeFiles ?? []).slice(0, 3).map((path) => `\`${path}\``);
+    const more = (coverage.nonCodeFiles ?? []).length - names.length;
+    parts.push(`${plural(coverage.nonCode)} of data or docs, not code${names.length ? ` (${names.join(', ')}${more > 0 ? `, and ${more} more` : ''})` : ''}`);
+  }
   return `Coverage: ${parts.join(' · ')}.`;
 }

@@ -373,3 +373,52 @@ test('SS-130: end to end, a new endpoint with no leads is reviewed, saved and re
   assert.doesNotMatch(result.markdown, /⚠ Did not report/);
   assert.match(readFileSync(join(runDir, 'report.html'), 'utf8'), /always-review trigger: new endpoint/, 'the web page carries the same reason');
 });
+
+// SS-136: the report is honest about files and leads it counted or set aside.
+test('dismissed leads are listed with file, line, rule, agent and reason, and a report with none has no section', () => {
+  const report = buildReport({
+    summary: summary([agent(0), agent(1)]),
+    findings: {
+      inspector: saved('inspector', {
+        findings: [finding({ severity: 'minor', title: 'Unused import', rule: 'SWEEP-101', recommendation: 'Remove it.' })],
+        dismissed: [{ file: 'View.swift', line: 12, rule: 'SWEEP-114', reason: 'force unwrap of a value set one line earlier' }, { reason: 'logging only' }],
+      }),
+    },
+  }, { now: NOW });
+  const markdown = renderMarkdown(report);
+  assert.equal(report.dismissed.length, 2);
+  assert.match(markdown, /## Dismissed leads/);
+  assert.match(markdown, /`View\.swift:12` `SWEEP-114` \(Inspector\): force unwrap of a value set one line earlier/);
+  assert.match(markdown, /no location \(Inspector\): logging only/);
+  const none = renderMarkdown(buildReport({ summary: summary([agent(0)]), findings: {} }, { now: NOW }));
+  assert.doesNotMatch(none, /Dismissed leads/);
+});
+
+test('dismissed leads past the limit are summarised, not listed, so the section stays compact', () => {
+  const dismissed = Array.from({ length: 30 }, (_, index) => ({ file: `f${index}.swift`, line: index + 1, reason: 'harmless' }));
+  const markdown = renderMarkdown(buildReport({ summary: summary([agent(1)]), findings: { inspector: saved('inspector', { dismissed }) } }, { now: NOW }));
+  assert.equal((markdown.match(/^- `f\d+\.swift/gm) ?? []).length, 25);
+  assert.match(markdown, /and 5 more in report\.json/);
+});
+
+test('excluded, non-code and not-read files are named with their reason, and file counts are stated', () => {
+  const cov = { ...coverage('Coverage: Checked: Swift (7 files) · 1 file of data or docs, not code (`Info.plist`).'), nonCodeFiles: ['Info.plist'] };
+  const guard = { ...cov, notRead: [{ path: 'Tests/AppTests.swift', reason: 'test file, and scan.testFiles.mode is "skip"' }] };
+  const counts = { changedCount: 9, excludedCount: 1, scannedCount: 8, excludedFiles: [{ path: 'Pods/Lib.swift', reason: 'matches scan.exclude in your config' }] };
+  const markdown = renderMarkdown(buildReport({
+    summary: summary([agent(0, { ...counts, coverage: cov }), agent(2, { ...counts, coverage: guard })]),
+    findings: {},
+  }, { now: NOW }));
+  assert.match(markdown, /\*\*Files:\*\* 9 changed, 1 excluded, 8 scanned \(the same for every agent\)/);
+  assert.match(markdown, /\*\*Excluded\*\*[^\n]*\n- `Pods\/Lib\.swift`: matches scan\.exclude in your config/);
+  assert.match(markdown, /`Info\.plist`: data, docs or resources, not source code/);
+  assert.match(markdown, /`Tests\/AppTests\.swift`: test file, and scan\.testFiles\.mode is "skip" \(Security Guard\)/);
+});
+
+test('when agents disagree on file counts the report gives each agent its own numbers', () => {
+  const markdown = renderMarkdown(buildReport({
+    summary: summary([agent(0, { changedCount: 8, excludedCount: 1, scannedCount: 7 }), agent(2, { changedCount: 8, excludedCount: 0, scannedCount: 8 })]),
+    findings: {},
+  }, { now: NOW }));
+  assert.match(markdown, /Analyst: 8 changed, 1 excluded, 7 scanned; Security Guard: 8 changed, 0 excluded, 8 scanned/);
+});

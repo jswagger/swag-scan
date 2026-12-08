@@ -91,7 +91,7 @@ function dedupe(findings) {
 
 function coverageFor(files) {
   const summary = summarizeCoverage(files);
-  return { checked: summary.checked, unchecked: summary.unchecked, line: renderCoverageLine(summary) };
+  return { checked: summary.checked, unchecked: summary.unchecked, nonCodeFiles: summary.nonCodeFiles, line: renderCoverageLine(summary) };
 }
 
 export function scanCollected(collected, config) {

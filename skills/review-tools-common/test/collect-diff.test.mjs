@@ -254,6 +254,8 @@ test('the summary reports changed, excluded and scanned counts with the gate siz
   assert.equal(report.excludedCount, 1);
   assert.equal(report.diffBytes, 'value = 2'.length + 1);
   assert.match(stderr, /2 changed, 1 excluded, 1 scanned; diff 0\.0 KB of 100\.0 KB gate/);
+  // SS-136: the excluded file is named with the reason, not only counted.
+  assert.deepEqual(report.excludedFiles, [{ path: 'notes.md', reason: 'matches scan.exclude in your config' }]);
 });
 
 test('collector skips JS/TS generated artifacts and untracked files with tracked siblings', (context) => {

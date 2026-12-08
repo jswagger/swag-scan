@@ -18,6 +18,8 @@ const { isExcluded: isConfigExcluded } = createFileFilters(config.scan);
 // The tools' own output (run results, caches, reports) is never part of the change under review.
 const isToolOutput = (path) => /^\.(?:swag-scan|bug-hunter)\//.test(path.replaceAll('\\', '/'));
 const isExcluded = (path) => isToolOutput(path) || isConfigExcluded(path);
+// Why a file was left out, so the report can name it instead of only counting it.
+const excludeReason = (path) => (isToolOutput(path) ? "Swag Scan's own output" : 'matches scan.exclude in your config');
 // Untracked files are usually new work, but a folder of test data or snapshots is not, so it is skipped for them only.
 const isFixtureFolder = (path) => /(?:^|\/)(?:testdata|fixtures|__snapshots__)\//i.test(path.replaceAll('\\', '/'));
 // Warn when the untracked files dwarf the real change: usually a local data folder the team normally ignores.
@@ -199,10 +201,12 @@ function collectUntracked(trackedJsTsStems) {
   const files = [];
   const skipped = [];
   let excludedCount = 0;
+  const excludedFiles = [];
 
   for (const path of paths) {
     if (isExcluded(path) || isFixtureFolder(path)) {
       excludedCount += 1;
+      excludedFiles.push({ path, reason: isExcluded(path) ? excludeReason(path) : 'untracked file in a testdata, fixtures or __snapshots__ folder' });
       continue;
     }
     if (trackedJsTsStems.has(jsTsStem(path))) {
@@ -226,7 +230,7 @@ function collectUntracked(trackedJsTsStems) {
     }
   }
 
-  return { files, skipped, excludedCount, total: paths.length };
+  return { files, skipped, excludedCount, excludedFiles, total: paths.length };
 }
 
 // A base that makes the change look many times bigger than it does against another branch is usually the wrong target.
@@ -284,6 +288,7 @@ try {
   const untracked = collectUntracked(trackedJsTsStems);
   const changedPaths = new Set(files.map((file) => file.path));
   const excludedCount = diffFiles.length - files.length + untracked.excludedCount;
+  const excludedFiles = [...diffFiles.filter((file) => isExcluded(file.path)).map((file) => ({ path: file.path, reason: excludeReason(file.path) })), ...untracked.excludedFiles];
   const scannedFiles = [...files, ...untracked.files.filter((file) => !changedPaths.has(file.path))];
   const changedCount = diffFiles.length + untracked.total;
   const untrackedScanned = scannedFiles.length - files.length;
@@ -326,6 +331,7 @@ try {
     baseCommitHash,
     baseCommitDate,
     excludedCount,
+    excludedFiles,
     changedCount,
     diffBytes,
     branchDiffCount: files.length,

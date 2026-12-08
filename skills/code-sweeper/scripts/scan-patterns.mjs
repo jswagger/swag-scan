@@ -697,7 +697,7 @@ const coverageSummary = summarizeCoverage(report.files);
 
 process.stdout.write(`${JSON.stringify({
   candidates,
-  coverage: { checked: coverageSummary.checked, unchecked: coverageSummary.unchecked, line: renderCoverageLine(coverageSummary) },
+  coverage: { checked: coverageSummary.checked, unchecked: coverageSummary.unchecked, nonCodeFiles: coverageSummary.nonCodeFiles, line: renderCoverageLine(coverageSummary) },
   skipped: report.skipped ?? [],
   baseRef: report.baseRef,
   requestedBaseRef: report.requestedBaseRef,
