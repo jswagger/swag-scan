@@ -95,7 +95,7 @@ const coverage = {
 process.stdout.write(`${JSON.stringify({
   candidates,
   tests,
-  coverage: { checked: coverage.checked, unchecked: coverage.unchecked, line: renderCoverageLine(coverage) },
+  coverage: { checked: coverage.checked, unchecked: coverage.unchecked, nonCodeFiles: coverage.nonCodeFiles, line: renderCoverageLine(coverage) },
   skipped: report.skipped ?? [],
   baseRef: report.baseRef,
   requestedBaseRef: report.requestedBaseRef,

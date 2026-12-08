@@ -244,6 +244,7 @@ const candidates = [];
 const candidateKeys = new Set();
 const scannedFiles = [];
 const readOnlyFiles = [];
+const notReadFiles = [];
 
 function addCandidate(candidate) {
   const key = `${candidate.ruleId}:${candidate.path}:${candidate.line}:${candidate.side ?? 'added'}`;
@@ -396,7 +397,7 @@ function addStatementCandidates(file, language, statements, testFile) {
 for (const file of report.files) {
   if (isExcluded(file.path)) continue;
   const testFile = isTestFile(file.path);
-  if (testFile && config.scan?.testFiles?.mode === 'skip') continue;
+  if (testFile && config.scan?.testFiles?.mode === 'skip') { notReadFiles.push({ path: file.path, reason: 'test file, and scan.testFiles.mode is "skip"' }); continue; }
   scannedFiles.push(file);
   if (isReadOnlyPath(file.path)) readOnlyFiles.push(file.path);
   const language = languageForPath(file.path);
@@ -675,7 +676,7 @@ const infrastructureFiles = scannedFiles.filter((file) => infrastructurePathPatt
 
 const languageCoverage = (() => {
   const summary = summarizeCoverage(scannedFiles);
-  return { checked: summary.checked, unchecked: summary.unchecked, line: renderCoverageLine(summary) };
+  return { checked: summary.checked, unchecked: summary.unchecked, nonCodeFiles: summary.nonCodeFiles, notRead: notReadFiles, line: renderCoverageLine(summary) };
 })();
 
 process.stdout.write(`${JSON.stringify({

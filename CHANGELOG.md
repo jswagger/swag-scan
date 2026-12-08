@@ -2,6 +2,14 @@
 
 Swag Scan follows [semantic versioning](https://semver.org). It is in beta, so it stays below 1.0.0: a new feature or a change that renames or removes something raises the minor number (0.1.0 to 0.2.0), and a fix, docs or chore change raises the patch number (0.1.0 to 0.1.1). The version lives in `.claude-plugin/plugin.json`, and every pull request raises it and adds an entry here, newest first.
 
+## 0.13.1 - SS-136
+
+The report is now honest about the files it counted and the leads it set aside. This is the first half of the Swift feedback follow-ups (file counts and dismissed leads); the Swift security check is still to be verified on a real Swift run.
+
+- **Files are named, not just counted.** The Coverage section now lists every excluded file with the reason (for example "matches scan.exclude in your config"), every non-code file the scan read as data (such as `Info.plist`), and any file one agent did not read (for example a test file the Security Guard skips). The coverage line itself names up to three non-code files instead of saying only "1 file of data or docs".
+- **File counts are stated.** A new "Files" line gives changed, excluded and scanned for each agent, or says they are the same for all. If agents ever disagree, the report shows each agent's own numbers.
+- **Dismissed leads are visible.** Leads an agent looked at and set aside appear under "Dismissed leads" with file, line, rule, agent and reason, as a compact list (the first 25; the rest are in `report.json`). Before this they were saved but never shown.
+
 ## 0.13.0 - SS-130
 
 Some changes now always get a model review, even when the scripts find no leads. Before this, an agent with 0 leads was skipped, so a new endpoint, an authorization change or a query on one user's data could pass with nobody looking at it.

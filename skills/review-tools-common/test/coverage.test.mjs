@@ -100,3 +100,12 @@ test('Apple project, interface and resource files are not source code, so they a
   assert.deepEqual(coverage.unchecked.map((file) => `${file.path}:${file.language}`), ['Legacy/Feed.m:Objective-C']);
   assert.equal(coverage.nonCode, 2);
 });
+
+test('the coverage line names the non-code files it counted (SS-136)', async () => {
+  const { renderCoverageLine, summarizeCoverage } = await import('../coverage.mjs');
+  const files = ['A.swift', 'Info.plist', 'Package.resolved', 'README.md', 'x.json'].map((path) => ({ path }));
+  const summary = summarizeCoverage(files);
+  assert.deepEqual(summary.nonCodeFiles, ['Info.plist', 'Package.resolved', 'README.md', 'x.json']);
+  assert.match(renderCoverageLine(summary), /4 files of data or docs, not code \(`Info\.plist`, `Package\.resolved`, `README\.md`, and 1 more\)/);
+  assert.doesNotMatch(renderCoverageLine(summarizeCoverage([{ path: 'A.swift' }])), /data or docs/);
+});

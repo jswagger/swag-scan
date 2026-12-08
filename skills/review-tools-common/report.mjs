@@ -16,6 +16,7 @@ import { renderReportHtml } from './report-html.mjs';
 import { describeReasons } from './triggers.mjs';
 
 export const REPORT_SCHEMA = 1;
+const DISMISSED_LIMIT = 25; // a compact audit list, not a second findings table
 
 const SEVERITY_ORDER = Object.keys(SEVERITIES);
 const tag = (severity) => `${SEVERITIES[severity].icon} ${SEVERITIES[severity].label}`;
@@ -89,6 +90,30 @@ export function buildReport({ summary, findings, ticket }, { now = new Date(), a
   for (const agent of summary.agents) for (const file of agent.coverage?.unchecked ?? []) unchecked.set(file.path, file.language);
   const incomplete = agents.filter((agent) => agent.state === 'missing');
 
+  // SS-136: every file that was counted but not read as code is named with its reason, and the per-agent counts are stated
+  // so a reader can see why one agent's number differs from another's.
+  const named = (pick) => {
+    const byPath = new Map();
+    for (const agent of summary.agents) {
+      for (const entry of pick(agent) ?? []) {
+        const path = typeof entry === 'string' ? entry : entry.path;
+        const known = byPath.get(path) ?? { path, reason: typeof entry === 'string' ? undefined : entry.reason, agents: [] };
+        known.agents.push(agent.name);
+        byPath.set(path, known);
+      }
+    }
+    return [...byPath.values()];
+  };
+  const excludedFiles = named((agent) => agent.excludedFiles);
+  const nonCodeFiles = named((agent) => agent.coverage?.nonCodeFiles).map((file) => ({ ...file, reason: 'data, docs or resources, not source code' }));
+  const notReadFiles = named((agent) => agent.coverage?.notRead);
+  const fileCounts = summary.agents.filter((agent) => agent.status !== 'empty').map((agent) => ({
+    agent: agent.name, changed: agent.changedCount ?? 0, excluded: agent.excludedCount ?? 0, scanned: agent.scannedCount ?? 0,
+  }));
+
+  // Leads an agent looked at and set aside, kept so the reader can audit what was thrown away (the findings file already stores them).
+  const dismissed = summary.agents.flatMap((agent) => (findings[agent.id]?.dismissed ?? []).map((entry) => ({ agent: agent.name, ...entry })));
+
   const counts = {
     needsDecision: decisions.length,
     critical: decisions.filter((f) => f.severity === 'critical').length,
@@ -117,7 +142,11 @@ export function buildReport({ summary, findings, ticket }, { now = new Date(), a
     guessedTicket: !ticket && summary.ticket?.id ? summary.ticket.id : null,
     autoFix: { enabled: summary.settings?.autoFix === true || fixed.length > 0, files: editedFiles, diff: autoFixDiff?.text ?? null, diffTruncated: autoFixDiff?.truncated ?? false },
     agents, counts, decisions, fixed, wouldFix,
-    coverage: { lines: coverageLines, unchecked: [...unchecked].map(([path, language]) => ({ path, language })) },
+    coverage: {
+      lines: coverageLines, unchecked: [...unchecked].map(([path, language]) => ({ path, language })),
+      fileCounts, excluded: excludedFiles, nonCode: nonCodeFiles, notRead: notReadFiles,
+    },
+    dismissed,
     nextStep,
   };
 }
@@ -209,7 +238,28 @@ export function renderMarkdown(report) {
   if (report.coverage.unchecked.length) {
     out.push('', '⚪ **Unchecked** (no verdict either way):', ...report.coverage.unchecked.map((file) => `- \`${file.path}\` (${file.language})`));
   }
+  const counted = report.coverage.fileCounts ?? [];
+  if (counted.length) {
+    const same = counted.every((entry) => entry.changed === counted[0].changed && entry.excluded === counted[0].excluded && entry.scanned === counted[0].scanned);
+    out.push('', same
+      ? `**Files:** ${counted[0].changed} changed, ${counted[0].excluded} excluded, ${counted[0].scanned} scanned (the same for every agent).`
+      : `**Files:** ${counted.map((entry) => `${entry.agent}: ${entry.changed} changed, ${entry.excluded} excluded, ${entry.scanned} scanned`).join('; ')}.`);
+  }
+  const listFiles = (title, files) => files?.length && out.push('', title, ...files.map((file) => `- \`${file.path}\`${file.reason ? `: ${file.reason}` : ''}${file.agents?.length && file.agents.length < counted.length ? ` (${file.agents.join(', ')})` : ''}`));
+  listFiles('**Excluded** (counted as changed, never read):', report.coverage.excluded);
+  listFiles('**Not code** (read as data, so no code verdict):', report.coverage.nonCode);
+  listFiles('**Not read by every agent:**', report.coverage.notRead);
   out.push('');
+
+  if (report.dismissed?.length) {
+    out.push('## Dismissed leads', '', `${plural(report.dismissed.length, 'lead')} looked at and set aside, so you can check the call:`, '');
+    for (const entry of report.dismissed.slice(0, DISMISSED_LIMIT)) {
+      const place = entry.file ? `\`${entry.file}${entry.line ? `:${entry.line}` : ''}\`` : 'no location';
+      out.push(`- ${place}${entry.rule ? ` \`${entry.rule}\`` : ''} (${entry.agent}): ${cell(entry.reason)}`);
+    }
+    if (report.dismissed.length > DISMISSED_LIMIT) out.push(`- ...and ${report.dismissed.length - DISMISSED_LIMIT} more in report.json.`);
+    out.push('');
+  }
 
   const detailed = [...report.decisions, ...report.fixed, ...report.wouldFix];
   if (detailed.length) out.push('## Details', '', detailed.map(detail).join('\n\n'), '');
