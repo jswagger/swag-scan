@@ -13,6 +13,7 @@ import { emit } from './events.mjs';
 import { SEVERITIES } from './findings.mjs';
 import { rulesApplied } from './rule-catalog.mjs';
 import { renderReportHtml } from './report-html.mjs';
+import { describeReasons } from './triggers.mjs';
 
 export const REPORT_SCHEMA = 1;
 
@@ -36,12 +37,17 @@ export function loadRun(runDir) {
 /** What each agent did, in one of five honest states. */
 function agentState(agent, report) {
   if (agent.status === 'empty') return { state: 'no-changes', text: 'No changes to check.' };
+  // SS-130: a change of a kind that always gets a model review (a new endpoint, say) sends the agent even with 0 leads,
+  // and the report says which kind, so the reader can tell it from a review of script leads.
+  const why = agent.triggers?.count ? describeReasons(agent.triggers.reasons) : '';
   if (report) {
     const { counts } = report;
     const total = report.findings.length;
-    return { state: 'reviewed', text: `Reviewed: ${plural(total, 'finding')}${total ? ` (${counts.critical} critical, ${counts.design} design, ${counts.minor} minor)` : ''} from ${plural(agent.leads, 'lead')}.` };
+    const because = why ? ` ${agent.leads > 0 ? 'Also reviewed' : 'Reviewed anyway'} because of an always-review trigger: ${why}.` : '';
+    return { state: 'reviewed', text: `Reviewed: ${plural(total, 'finding')}${total ? ` (${counts.critical} critical, ${counts.design} design, ${counts.minor} minor)` : ''} from ${plural(agent.leads, 'lead')}.${because}` };
   }
   if (agent.cache?.hit) return { state: 'cached', text: `Already reviewed at this commit. Earlier report: ${agent.cache.reports?.[0] ?? 'see the cache'}.` };
+  if (why) return { state: 'missing', text: `⚠ Did not report: ${plural(agent.leads, 'lead')} and an always-review trigger (${why}), but no findings were saved. Treat this agent's area as not reviewed.` };
   if (agent.leads === 0) return { state: 'no-leads', text: 'No leads, so no model review. This is not a check that the code is sound.' };
   return { state: 'missing', text: `⚠ Did not report: ${plural(agent.leads, 'lead')} found, but no findings were saved. Treat this agent's area as not reviewed.` };
 }
@@ -57,6 +63,7 @@ export function buildReport({ summary, findings, ticket }, { now = new Date(), a
     // "N rules applied" goes on every result where files were read, so a short result is not mistaken for a thin check.
     return {
       id: agent.id, name: agent.name, tool: agent.tool, tools: agent.tools ?? [agent.tool], leads: agent.leads ?? 0,
+      ...(agent.triggers?.count ? { triggers: agent.triggers.reasons } : {}),
       ...state,
       ...(rules ? { rulesApplied: rules, text: `${state.text} ${plural(rules, 'rule')} applied.` } : {}),
     };

@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { AGENTS } from '../skills/review-tools-common/swag-scan.mjs';
+import { TRIGGER_AGENTS } from '../skills/review-tools-common/triggers.mjs';
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const PERSONAS = join(ROOT, 'skills', 'review-tools-common', 'personas');
@@ -70,6 +71,17 @@ const SAVE_STEPS = {
   'security-guard': `${NATIVE_FORMAT.replace('AGENT', 'security-guard')} Map Security Auditor's labels: High Risk is \`critical\`, Suspicious is \`design\`, and low-impact hardening is \`minor\`. Put the evidence and the impact together in \`evidence\`, and the remediation in \`recommendation\`. Every disposition is \`needs-decision\` because you are report-only.`,
 };
 
+/** SS-130: what an agent that gets always-review triggers does with them. The Inspector has none. */
+const TRIGGER_FOCUS = {
+  analyst: 'whether the new endpoint or logic works and does what the ticket asked: its inputs, its error paths, its edge cases and its callers',
+  'security-guard': 'who can reach it and what they can do: authentication, authorization and the data it reads or changes for one user, tenant or owner',
+};
+function triggerStep(agent) {
+  if (!TRIGGER_AGENTS.includes(agent.id)) return '';
+  return `
+   If your entry has \`triggers\` (\`count\`, \`reasons\` and \`file\`), the change is of a kind that always gets a model review, so you review it even when \`leads\` is 0. Read \`triggers.file\`: each trigger names its kind, the file, the line range and the changed lines (\`excerpt\`; \`removed\` lines are what the change took out). Read the code around each one in the repository. Judge ${TRIGGER_FOCUS[agent.id]}. Report what you find as findings like any other; a trigger is a reason to look, not a finding, so never report one as a problem on its own. If a trigger shows nothing wrong, say what you checked under clean. With 0 leads this is your whole review, and your summary says it ran because of the trigger.`;
+}
+
 const read = (path) => readFileSync(path, 'utf8').trim();
 
 /** Step 2 of the job: read each tool's SKILL.md and know where its saved results are. */
@@ -89,9 +101,9 @@ function job(agent, spec) {
     : 'You are report-only. You never edit or create source files.';
   return `## Your job
 
-The scripts have already run. The \`swag-scan\` command scanned this repository with no model and saved the results in \`.swag-scan/run/\`. You judge the leads it found. A lead is a script match, not a verified finding.
+The scripts have already run. The \`swag-scan\` command scanned this repository with no model and saved the results in \`.swag-scan/run/\`. You judge the leads it found${TRIGGER_AGENTS.includes(agent.id) ? ' and the changes that always get a review' : ''}. A lead is a script match, not a verified finding.
 
-1. Read \`.swag-scan/run/summary.json\`. Find your entry (\`id: "${agent.id}"\`): its \`leads\`, \`coverage\`, \`sizeGate\`, \`cache\` and file paths. If \`cache.hit\` is true, say that this commit was already reviewed, point to \`cache.reports\`, and stop. If \`status\` is \`empty\`, say there is nothing to check and stop.
+1. Read \`.swag-scan/run/summary.json\`. Find your entry (\`id: "${agent.id}"\`): its \`leads\`, \`coverage\`, \`sizeGate\`, \`cache\` and file paths. If \`cache.hit\` is true, say that this commit was already reviewed, point to \`cache.reports\`, and stop. If \`status\` is \`empty\`, say there is nothing to check and stop.${triggerStep(agent)}
 2. ${readTools(agent)} Do not run the collector or the scanners again.${agent.id === 'analyst' ? `
    The Bug Hunter report script takes your findings as JSON. You have no Write tool, so save them with a Bash heredoc to \`.swag-scan/run/findings.json\`, then run \`node \${CLAUDE_PLUGIN_ROOT}/skills/bug-hunter/scripts/write-report.mjs --config \${CLAUDE_PLUGIN_ROOT}/skills/bug-hunter/config.json --input .swag-scan/run/findings.json --scan .swag-scan/run/bug-hunter-scan.json --packets .swag-scan/run/bug-hunter-packets.json --out .swag-scan/run/bug-hunter-reports\`. The \`--out\` keeps its report inside \`.swag-scan/\`, so the repository under review gets no new folder.` : ''}
 3. The coverage line and the Unchecked files from your entry are added to the combined report for you. Never put an unchecked file under Clean, and never call the whole change clean when files are unchecked.

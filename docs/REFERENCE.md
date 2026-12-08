@@ -62,6 +62,7 @@ While a scan runs, scripts append one JSON line per event to `.swag-scan/run/eve
 | `step`, `steps` | Real counts such as "step 4 of 6". Never a percentage. |
 | `label` | A short fixed word, such as `collect`, `scan`, `callers`, `packets`. |
 | `count`, `total` | A number that goes with the kind: leads found, findings saved, items needing a decision. |
+| `triggers` | On a `done` event of the scan phase: how many always-review triggers (see below) the agent has. Absent when it has none. |
 | `id`, `severity`, `file` | On `finding` only: the finding id, its severity and its file name. |
 
 Scripts write the scan, finding and report events. In Claude Code, an asynchronous hook also records `started` and `done` for each agent's review, and `waiting` when a permission prompt appears. That hook only writes while a Swag Scan run is active in the project, and it only nudges: it does not track whether the prompt was approved.
@@ -90,6 +91,21 @@ node skills/review-tools-common/swag-scan.mjs run [PROJ-123] [--base main] [--ti
 `run` works without a config: it uses the defaults below and the summary says so (`usedDefaults` in `summary.json`). It checks Node (22 or newer; 22 and 24 are tested) and git first, and stops with one sentence if either is missing. It compares against, in order: `--base`, this repository's own branch, the config's `targetBranch`, then `auto`. It passes `maxFileLines` to the Code Sweeper and records `autoFix` for the Inspector in `summary.json` under `settings`. `--base` and `--ticket-dir` stay as one-off overrides for scripts and CI; `/swag-scan:run` never passes them.
 
 If the named branch does not exist (and neither does `origin/<name>`), the run stops before it spends anything and says which branches it found and which one it suggests. A step that fails unexpectedly is reported as one sentence with a next step, not as a script path and a raw git message. If none of the changed files is in a supported language, `summary.json` has `noSupportedLanguage: true` and the summary says so on its second line.
+
+### Always-review triggers
+
+A script finds leads by pattern, and a pattern can miss a change that still deserves a model's eye. So some kinds of change always send their diff to an agent, whatever the leads say. This is decided by scripts (`skills/review-tools-common/triggers.mjs`), costs no model tokens, and reads only the changed lines the scan already collected. Test files are never triggers.
+
+| Trigger | Who reviews | What raises it |
+| --- | --- | --- |
+| New endpoint | Analyst and Security Guard | C#: a new `[HttpGet]`, `[HttpPost]`, `[Route]` and similar attribute, a new public action in a controller, `MapGet`/`MapPost`/`MapPut`/`MapDelete`/`MapPatch` or `MapHub`. TypeScript and JavaScript: `app`/`router`/`server`/`fastify` `.get`/`.post`/`.put`/`.patch`/`.delete`, Nest `@Get` and `@Controller` decorators, Next.js route handlers (`app/**/route.ts`, `pages/api/**`) and tRPC procedures. Python: Flask and FastAPI route decorators, Django REST `@api_view`, `@action` and view sets, and `path()` entries in `urls.py`. |
+| Changed endpoint | Security Guard | The same lines edited rather than added (a route template, a verb, a signature). |
+| Changed controller action | Security Guard | Any other code change inside a C# controller file (`Controllers/` or `*Controller.cs`). |
+| Authorization or filter change | Security Guard | Added, removed or changed authorization: C# `[Authorize]`, `[AllowAnonymous]`, authorization and action filters, `RequireAuthorization`, policies and handlers; TypeScript guards, `passport.authenticate`, `requireAuth`-style middleware and `jwt.verify`; Python `@login_required`, `permission_classes`, `Depends(get_current_user)` and similar. A removed one counts. |
+| Query on user-scoped data | Security Guard | A change to an EF/LINQ, Prisma or ORM query where the same change names a user, owner, tenant or account id (or the signed-in user). A removed filter counts. |
+| Swift logic | Analyst | New validation, date or time handling (`Date`, `Calendar`, `startOfDay`, time zones), a comparison against a limit or cutoff, or an error path (`throw`, `catch`, `try?`, `Result`). Swift has no endpoint triggers. |
+
+The Inspector has no triggers. An agent with triggers starts even with `leads: 0`. Its entry in `summary.json` gets `triggers` (`count`, `reasons` and `file`), the summary adds "always reviewed: new endpoint" to its line, and the diffs of the triggering changes (file, line range and changed lines, at most 60 per change) are written to `.swag-scan/run/<agent>-triggers.json` for the agent to read. The report says why the agent ran, for example "Reviewed anyway because of an always-review trigger: new endpoint". A trigger is a reason to look, not a finding: the agent reports only what it finds. A commit that was already reviewed is reused from the cache as before.
 
 ### Config
 

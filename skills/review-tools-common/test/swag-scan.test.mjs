@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { AGENTS, PlainError, configCommand, prepareRun, renderSummary, runScan } from '../swag-scan.mjs';
+import { AGENTS, PlainError, agentStarts, configCommand, prepareRun, renderSummary, reportScan, runScan } from '../swag-scan.mjs';
+import { saveFindings } from '../save-findings.mjs';
 
 const script = fileURLToPath(new URL('../swag-scan.mjs', import.meta.url));
 
@@ -381,4 +382,83 @@ test('SS-129: a ticket id guessed from the branch name is labelled as a guess, w
   const lines = runScan({ repo, base: 'main', fresh: true }).text.split('\n');
   const ticket = lines.find((line) => line.startsWith('Ticket'));
   assert.match(ticket, /^Ticket HW-12817 \(guessed from the branch name\): .*No acceptance criteria were checked\.$/);
+});
+
+/** A repo whose branch adds only a C# controller: the scripts' leads for the Analyst are 0, but the endpoint is new. */
+function endpointRepo(context, controller, path = 'Controllers/PingController.cs') {
+  const repo = mkdtempSync(join(tmpdir(), 'swag-triggers-'));
+  context.after(() => rmSync(repo, { recursive: true, force: true }));
+  git(repo, ['init', '-q', '-b', 'main']);
+  git(repo, ['config', 'user.name', 'Tests']);
+  git(repo, ['config', 'user.email', 'tests@example.invalid']);
+  writeFileSync(join(repo, 'README.md'), '# demo\n');
+  git(repo, ['add', '-A']);
+  git(repo, ['commit', '-qm', 'base']);
+  git(repo, ['checkout', '-q', '-b', 'feature/PROJ-30']);
+  mkdirSync(dirname(join(repo, path)), { recursive: true });
+  writeFileSync(join(repo, path), controller);
+  git(repo, ['add', '-A']);
+  git(repo, ['commit', '-qm', 'feature']);
+  return repo;
+}
+const PING = `using Microsoft.AspNetCore.Mvc;
+
+public class PingController : ControllerBase
+{
+    [HttpGet("ping")]
+    public IActionResult Ping()
+    {
+        return Ok("pong");
+    }
+}
+`;
+
+test('SS-130: a new endpoint sends the Analyst and the Security Guard to review even with 0 leads, and the scan says why', (context) => {
+  const repo = endpointRepo(context, PING);
+  const log = [];
+  const summary = runScan({ repo, log: (line) => log.push(line) });
+  const analyst = summary.agents.find((agent) => agent.id === 'analyst');
+  const guard = summary.agents.find((agent) => agent.id === 'security-guard');
+  const inspector = summary.agents.find((agent) => agent.id === 'inspector');
+
+  assert.equal(analyst.leads, 0, 'the pattern scripts found nothing');
+  assert.deepEqual(analyst.triggers.reasons, [{ id: 'new-endpoint', label: 'new endpoint', count: 1 }]);
+  assert.deepEqual(guard.triggers.reasons.map((reason) => reason.id), ['new-endpoint']);
+  assert.equal(inspector.triggers, undefined, 'the Inspector has no triggers');
+  assert.equal(summary.totalTriggers, 2);
+  assert(agentStarts(analyst) && agentStarts(guard), 'both start');
+  assert(!agentStarts(inspector), 'the Inspector has no leads and no triggers, so it does not start');
+
+  const saved = JSON.parse(readFileSync(analyst.triggers.file, 'utf8'));
+  assert.equal(saved.agent, 'analyst');
+  assert.equal(saved.triggers[0].file, 'Controllers/PingController.cs');
+  assert(saved.triggers[0].excerpt.some((line) => line.text.includes('[HttpGet("ping")]')), 'the changed lines are saved for the agent');
+
+  assert.match(log.find((line) => line.startsWith('[1/3]')), /Analyst · Bug Hunter: 0 leads, 1 always-review trigger \(/);
+  assert.match(summary.text, /Analyst \(Bug Hunter\): 0 leads in 1 file · always reviewed: new endpoint/);
+  assert.match(summary.text, /Next: Analyst, Security Guard will review their leads and always-review triggers\./);
+  assert.match(summary.text, /Skipped: Inspector \(nothing to review\)/);
+  assert.equal(git(repo, ['diff', 'HEAD']), '', 'the scan must not edit tracked files');
+});
+
+test('SS-130: a change with no trigger and no leads still starts nobody, and its summary does not mention triggers', (context) => {
+  const repo = endpointRepo(context, 'public class Maths\n{\n    public int Add(int a, int b) => a + b;\n}\n', 'src/Maths.cs');
+  const summary = runScan({ repo });
+  assert.equal(summary.totalTriggers, undefined);
+  assert(summary.agents.every((agent) => !agentStarts(agent)));
+  assert.doesNotMatch(summary.text, /always-review|Next:/);
+  assert(!existsSync(join(repo, '.swag-scan', 'run', 'analyst-triggers.json')));
+});
+
+test('SS-130: a trigger on a commit that was already reviewed is not run again', (context) => {
+  const repo = endpointRepo(context, PING);
+  const first = runScan({ repo });
+  saveFindings({ agent: 'analyst', runDir: join(repo, '.swag-scan', 'run'), text: JSON.stringify({ findings: [] }) });
+  reportScan({ repo });
+  const second = runScan({ repo });
+  const analyst = second.agents.find((agent) => agent.id === 'analyst');
+  assert.equal(analyst.cache.hit, true);
+  assert(analyst.triggers.count > 0, 'the trigger is still noted');
+  assert(!agentStarts(analyst), 'but a stored review of this commit is reused');
+  assert(first.agents.find((agent) => agent.id === 'security-guard').triggers.count > 0);
 });

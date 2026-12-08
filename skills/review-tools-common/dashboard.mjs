@@ -68,7 +68,7 @@ const at = (event) => Date.parse(event.t) || 0;
 export function buildState(events, summary, { now = Date.now() } = {}) {
   const agents = Object.fromEntries(CREW.map((id) => [id, {
     id, name: NAMES[id], state: 'idle', line: 'Standing by.', tool: null, toolUsed: false,
-    leads: null, findings: 0, saved: null, reviewed: false, reused: null,
+    leads: null, triggers: 0, findings: 0, saved: null, reviewed: false, reused: null,
   }]));
   // An agent whose review was reused from the cache never runs a review phase, so nothing in the event log says what it
   // found. summary.json does: it records the cache hit and how many findings the earlier review had.
@@ -129,6 +129,7 @@ export function buildState(events, summary, { now = Date.now() } = {}) {
         } else if (voice && event.phase === 'scan') {
           const agent = agents[id];
           agent.leads = event.count ?? 0;
+          agent.triggers = event.triggers ?? 0;
           if (event.label === 'no changes') {
             say(id, 'done', NO_CHANGES);
             note(event, id, NO_CHANGES);
@@ -136,8 +137,10 @@ export function buildState(events, summary, { now = Date.now() } = {}) {
             say(id, 'done', REUSED);
             note(event, id, REUSED);
           } else {
-            say(id, agent.leads > 0 ? 'ready' : 'done', voice.scanDone(agent.leads));
-            note(event, id, voice.scanDone(agent.leads));
+            // An always-review trigger (SS-130) sends the agent to review even with 0 leads, and the line says so.
+            const line = agent.triggers ? `${voice.scanDone(agent.leads)} Also ${plural(agent.triggers, 'always-review trigger')} to review.` : voice.scanDone(agent.leads);
+            say(id, agent.leads > 0 || agent.triggers > 0 ? 'ready' : 'done', line);
+            note(event, id, line);
           }
         } else if (voice && event.phase === 'review') {
           const agent = agents[id];

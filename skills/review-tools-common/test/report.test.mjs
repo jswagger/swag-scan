@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -318,4 +318,58 @@ test('no rule count is claimed when nothing in a supported language was read', (
   const none = { checked: {}, unchecked: [], line: 'Coverage: Checked: nothing in a supported language.' };
   const report = buildReport({ summary: summary([agent(0, { coverage: none })]), findings: {} }, { now: NOW });
   assert.doesNotMatch(renderMarkdown(report), /rules? applied/);
+});
+
+const reasons = (...entries) => ({ count: entries.reduce((sum, [, , number]) => sum + number, 0), reasons: entries.map(([id, label, number]) => ({ id, label, count: number })), file: '/r/analyst-triggers.json' });
+
+test('SS-130: an agent that ran with 0 leads because of a trigger says which trigger', () => {
+  const triggers = reasons(['new-endpoint', 'new endpoint', 2]);
+  const report = buildReport({
+    summary: summary([agent(0, { leads: 0, triggers }), agent(1, { leads: 0 }), agent(2, { leads: 1, triggers: reasons(['auth-change', 'authorization or filter change', 1]) })]),
+    findings: { analyst: saved('analyst', { findings: [] }), 'security-guard': saved('security-guard', { findings: [finding()] }) },
+  }, { now: NOW });
+  const markdown = renderMarkdown(report);
+  assert.match(markdown, /\| Analyst \| Reviewed: 0 findings from 0 leads\. Reviewed anyway because of an always-review trigger: new endpoint \(2\)\. \d+ rules? applied\. \|/);
+  assert.match(markdown, /\| Security Guard \| Reviewed: 1 finding \(1 critical, 0 design, 0 minor\) from 1 lead\. Also reviewed because of an always-review trigger: authorization or filter change\./);
+  assert.match(markdown, /\| Inspector \| No leads, so no model review\./, 'an agent with no trigger is described as before');
+  assert.deepEqual(report.agents[0].triggers, [{ id: 'new-endpoint', label: 'new endpoint', count: 2 }]);
+  assert.equal(report.agents[1].triggers, undefined);
+});
+
+test('SS-130: a triggered agent that saved no findings is reported as not reviewed, never as having no leads', () => {
+  const report = buildReport({
+    summary: summary([agent(0, { leads: 0, triggers: reasons(['new-endpoint', 'new endpoint', 1]) }), agent(1), agent(2)]),
+    findings: {},
+  }, { now: NOW });
+  assert.equal(report.agents[0].state, 'missing');
+  assert.match(report.agents[0].text, /^⚠ Did not report: 0 leads and an always-review trigger \(new endpoint\), but no findings were saved\. Treat this agent's area as not reviewed\./);
+  assert.equal(report.counts.agentsNotReported, 3);
+});
+
+test('SS-130: end to end, a new endpoint with no leads is reviewed, saved and reported with its reason', (context) => {
+  const repo = mkdtempSync(join(tmpdir(), 'swag-triggers-report-'));
+  context.after(() => rmSync(repo, { recursive: true, force: true }));
+  const run = (args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  run(['init', '-q', '-b', 'main']);
+  run(['config', 'user.name', 'Tests']);
+  run(['config', 'user.email', 'tests@example.invalid']);
+  writeFileSync(join(repo, 'README.md'), '# demo\n');
+  run(['add', '-A']);
+  run(['commit', '-qm', 'base']);
+  run(['checkout', '-q', '-b', 'feature/PROJ-31']);
+  mkdirSync(join(repo, 'src'));
+  writeFileSync(join(repo, 'src', 'Program.cs'), 'app.MapGet("/ping", () => "pong");\n');
+  run(['add', '-A']);
+  run(['commit', '-qm', 'feature']);
+
+  const scanned = runScan({ repo });
+  assert.equal(scanned.agents.find((entry) => entry.id === 'analyst').leads, 0);
+  const runDir = join(repo, '.swag-scan', 'run');
+  saveFindings({ agent: 'analyst', runDir, text: JSON.stringify({ findings: [] }) });
+  saveFindings({ agent: 'security-guard', runDir, text: JSON.stringify({ findings: [finding({ file: 'src/Program.cs', line: 1, title: 'Anonymous endpoint', rule: 'CS-610' })] }) });
+  const result = reportScan({ repo });
+  assert.match(result.markdown, /\| Analyst \| Reviewed: 0 findings from 0 leads\. Reviewed anyway because of an always-review trigger: new endpoint\./);
+  assert.match(result.markdown, /\| SG-1 \| 🔴 Critical \|/);
+  assert.doesNotMatch(result.markdown, /⚠ Did not report/);
+  assert.match(readFileSync(join(runDir, 'report.html'), 'utf8'), /always-review trigger: new endpoint/, 'the web page carries the same reason');
 });

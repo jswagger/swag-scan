@@ -43,20 +43,21 @@ It prints one progress line per agent, then a short summary, and saves the resul
 
 Read `.swag-scan/run/summary.json`. The summary you just showed already says who starts next (its "Next:" line) and that this is the step that uses model tokens, so do not repeat it.
 
-If `noSupportedLanguage` is `true`, the summary's second line has already said that none of the changed files are in a supported language (TypeScript, JavaScript, Python, C#, Swift). Do not explain it again. Agents with `leads: 0` do not start, so often nothing does.
+If `noSupportedLanguage` is `true`, the summary's second line has already said that none of the changed files are in a supported language (TypeScript, JavaScript, Python, C#, Swift). Do not explain it again. An agent with `leads: 0` and no `triggers` does not start, so often nothing does.
 
 For each agent in `agents`:
 
 - `status: "empty"`: nothing to check. Say so, and show the user the agent's `suggestion` text as written (it asks them to check the checked-out branch and the target branch in their config). Do not start the agent.
 - `cache.hit: true`: this commit was already reviewed. Point to `cache.reports` and `cache.summary`. Do not start the agent.
-- `leads: 0`: the scripts found nothing for this agent, so it does no model review (scripts first, models only where something is flagged). Say so, and still show its coverage line. Say "no leads", never "clean".
+- `leads: 0` and no `triggers`: the scripts found nothing for this agent, so it does no model review (scripts first, models only where something is flagged). Say so, and still show its coverage line. Say "no leads", never "clean".
+- `triggers` is there (with any number of leads, even 0): the change is of a kind that always gets a model review, such as a new endpoint, an authorization or filter change, or a query on user-scoped data. Start the agent, and say why in one line using `triggers.reasons` (for example "Analyst has 0 leads, but starts because of a new endpoint"). The agent reads the changes from `triggers.file`.
 - otherwise: start the agent.
 
 If no agent needs to start, skip step 3 and go straight to step 4: the report still explains why each agent did not run and shows the coverage.
 
 ## 3. Review (the three agents, in parallel)
 
-Start every agent that needs to run at the same time, in one step, using the agent named for its id: `swag-scan:analyst`, `swag-scan:inspector`, `swag-scan:security-guard`. Tell each one only: "Review your leads from `.swag-scan/run/summary.json`." They know the rest.
+Start every agent that needs to run at the same time, in one step, using the agent named for its id: `swag-scan:analyst`, `swag-scan:inspector`, `swag-scan:security-guard`. Tell each one only: "Review your leads and triggers from `.swag-scan/run/summary.json`." They know the rest.
 
 ## 4. Report
 

@@ -16,7 +16,7 @@ export const KINDS = ['run-started', 'started', 'progress', 'finding', 'saved', 
 export const PHASES = ['scan', 'review', 'report'];
 
 const STRING_FIELDS = ['agent', 'kind', 'phase', 'label', 'file', 'severity', 'id'];
-const NUMBER_FIELDS = ['step', 'steps', 'count', 'total'];
+const NUMBER_FIELDS = ['step', 'steps', 'count', 'total', 'triggers'];
 const MAX_TEXT = 120;
 /** Run-level events use this agent name. */
 export const RUN = 'swag-scan';
