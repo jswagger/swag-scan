@@ -2,6 +2,16 @@
 
 Swag Scan follows [semantic versioning](https://semver.org). It is in beta, so it stays below 1.0.0: a new feature or a change that renames or removes something raises the minor number (0.1.0 to 0.2.0), and a fix, docs or chore change raises the patch number (0.1.0 to 0.1.1). The version lives in `.claude-plugin/plugin.json`, and every pull request raises it and adds an entry here, newest first.
 
+## 0.13.0 - SS-130
+
+Some changes now always get a model review, even when the scripts find no leads. Before this, an agent with 0 leads was skipped, so a new endpoint, an authorization change or a query on one user's data could pass with nobody looking at it.
+
+- **New endpoints always get a review.** A new route, controller action, minimal API endpoint, Next.js route handler, tRPC procedure, Flask, FastAPI or Django REST view, or Django `urls.py` entry sends its diff to the Analyst and the Security Guard. This covers C#, TypeScript, JavaScript and Python.
+- **The Security Guard also always gets** an edited endpoint, any change inside a C# controller, a change to an authorization attribute, filter, guard or permission (including a removed one), and a query on user-scoped data (a user, owner, tenant or account id in the same change, including a dropped filter).
+- **Swift logic goes to the Analyst.** New validation, date and time handling, comparisons against a limit or cutoff, and error paths are reviewed even when the pattern rules find 0 leads.
+- **The report says why.** An agent that ran because of a trigger is described as, for example, "Reviewed anyway because of an always-review trigger: new endpoint". The scan summary, the progress lines and the live view say it too, and `summary.json` records `triggers` for each agent.
+- **Nothing else changes.** The Inspector has no triggers, test files never trigger, and an agent with no leads and no trigger is still skipped. The triggers are found by scripts, so they use no model tokens, and the changed lines are saved to `.swag-scan/run/<agent>-triggers.json` inside your clone.
+
 ## 0.12.1 - SS-129
 
 Fixes from a real Swift run, where a "report-only" run edited a source file and some report lines were misleading.
