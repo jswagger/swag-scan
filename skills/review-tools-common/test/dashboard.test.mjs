@@ -252,3 +252,15 @@ test('writeDashboard with blank draws "waiting" even when a finished run is on d
   assert.equal(writeDashboard({ swagDir, blank: true }).state.status, 'waiting');
   assert.equal(writeDashboard({ swagDir }).state.status, 'done', 'without blank the finished run still shows');
 });
+
+test('SS-130: an agent with triggers but 0 leads is ready to review, and its line says why it is not idle', () => {
+  const state = buildState([
+    ev(0, { kind: 'run-started', agent: 'swag-scan', phase: 'scan', steps: 3 }),
+    ev(1, { kind: 'done', agent: 'analyst', phase: 'scan', count: 0, triggers: 2 }),
+    ev(2, { kind: 'done', agent: 'inspector', phase: 'scan', count: 0 }),
+  ], undefined, { now: T0 });
+  assert.equal(agent(state, 'analyst').state, 'ready');
+  assert.match(agent(state, 'analyst').line, /Also 2 always-review triggers to review\./);
+  assert.equal(agent(state, 'inspector').state, 'done');
+  assert.doesNotMatch(agent(state, 'inspector').line, /always-review/);
+});

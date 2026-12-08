@@ -52,7 +52,7 @@ The scripts call `git` with an argument list, not through a shell. Nothing here 
 | --- | --- | --- |
 | `~/.swag-scan/settings.json` | Your config: ticket folder, target branch, live view, auto-fix, file size limit | Only when you run `/swag-scan:config` (or `swag-scan config set`). Outside every repository. |
 | `.git/info/exclude` | One added line, `.swag-scan/` | The only write outside `.swag-scan/` and `~/.swag-scan/`. Local to your clone and never committed. Added on the first run, only when git does not already ignore `.swag-scan/`; existing lines are kept. |
-| `.swag-scan/run/` | Scan results, `summary.json`, each agent's findings, `events.jsonl` | Replaced on every run. The event log holds counts, agent names, file names and finding ids, never code or finding text. |
+| `.swag-scan/run/` | Scan results, `summary.json`, each agent's findings, `events.jsonl`, and `<agent>-triggers.json` when a change always gets a review | Replaced on every run. The event log holds counts, agent names, file names and finding ids, never code or finding text. A triggers file holds the changed lines of the triggering changes (at most 60 lines each), taken from the diff the scan already read, so it holds code from your change and never leaves your machine. |
 | `.swag-scan/reports/<commit>/` | `report.md`, `report.html`, `report.json` | The report you read |
 | `.swag-scan/cache/` | Stored reviews | At most 50 entries kept |
 | `.swag-scan/dashboard.html`, `dashboard-data.js` | The live view | Self-contained: no network, no external fonts or scripts |

@@ -232,3 +232,8 @@ test('a failing scan ends its log with an error event', (context) => {
   assert.equal(events.at(-1).agent, 'analyst');
   assert.equal(runIsActive(join(repo, '.swag-scan', 'run')), false);
 });
+
+test('SS-130: a scan event may carry a trigger count, as a clean whole number', () => {
+  assert.equal(cleanEvent({ kind: 'done', agent: 'analyst', phase: 'scan', count: 0, triggers: 3.9 }).triggers, 3);
+  assert.equal('triggers' in cleanEvent({ kind: 'done', agent: 'analyst', phase: 'scan', count: 0 }), false);
+});

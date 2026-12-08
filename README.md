@@ -155,7 +155,7 @@ No setup needed. Swag Scan picks sensible defaults, and [`/swag-scan:config`](#c
 
 That is all the setup there is. With no config saved, Swag Scan uses the defaults: it detects the branch to compare against (`origin/HEAD`, `develop`, `main` or `master`, whichever exists), opens the live view and leaves auto-fix off, and the summary says so. A ticket is optional, so a run with no ticket is a normal run.
 
-Scripts scan first (no model, no edits). The Analyst, Inspector and Security Guard then review in parallel, for the ones that have leads. A reviewer with no leads is skipped, and the report says "no leads", never "clean". Reports are saved to `.swag-scan/reports/<commit>/` as `report.md` and `report.html`. You can also ask for one reviewer by name, for example `@agent-swag-scan:security-guard`.
+Scripts scan first (no model, no edits). The Analyst, Inspector and Security Guard then review in parallel, for the ones that have leads. A reviewer with no leads is skipped, and the report says "no leads", never "clean". The exception is a change that always gets a review, such as a new endpoint, an authorization change or a query on one user's data: the Analyst or the Security Guard starts even with 0 leads, and the report says why. Reports are saved to `.swag-scan/reports/<commit>/` as `report.md` and `report.html`. You can also ask for one reviewer by name, for example `@agent-swag-scan:security-guard`.
 
 ### If something is wrong
 
@@ -212,7 +212,7 @@ One repository can use a different branch: `/swag-scan:config` asks whether a br
 ## What a run costs
 
 - **The scripts** (the first pass) use no model tokens. In our tests they take a second or two for a change of a few dozen files (35 files took about 1.2 seconds on a small cloud machine). They never edit anything.
-- **The reviewers** are Claude Code subagents, so they use model tokens from your own Claude Code session, and take as long as a subagent takes. Only a reviewer with leads starts, and each reads just its leads and the code around them, never the whole repository. A change with no leads uses no model tokens at all.
+- **The reviewers** are Claude Code subagents, so they use model tokens from your own Claude Code session, and take as long as a subagent takes. Only a reviewer with leads, or with a change that always gets a review (a new endpoint, an authorization change, a query on user-scoped data), starts, and each reads just those and the code around them, never the whole repository. A change with no leads and no such trigger uses no model tokens at all.
 - **Before the reviewers start**, the summary has a "Next:" line that names who will review and who is skipped. The "model tokens" figure that used to appear in the header only ever covered the script pass, so it is gone.
 - Swag Scan never sees the reviewers' token counts, so it does not report them. Claude Code's own usage display shows what the session used.
 

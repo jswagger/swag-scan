@@ -25,6 +25,7 @@ import { DASHBOARD_FILE, buildState, watchDashboard, writeDashboard } from './da
 import { writeReport } from './report.mjs';
 import { AUTO_BRANCH, loadSettings, parseSetting, renderSettings, saveRepoBranch, saveSettings, SETTING_KEYS, SettingsError, targetBranchFor } from './settings.mjs';
 import { looksLikePath } from './ticket.mjs';
+import { TRIGGER_AGENTS, describeReasons, findTriggers, summarizeTriggers } from './triggers.mjs';
 
 const COMMON_DIR = dirname(fileURLToPath(import.meta.url));
 const SKILLS_DIR = dirname(COMMON_DIR);
@@ -350,6 +351,23 @@ function withSecondaryTool(first, next) {
   };
 }
 
+/**
+ * SS-130: changes that always get a model review (a new endpoint, an authorization change, a query on user-scoped data),
+ * whatever the leads say. Writes the diffs of those changes to `<agent>-triggers.json` for the agent to read and notes the
+ * kinds and counts on the agent's result. The Inspector has none. Scripts only, no model.
+ */
+function addTriggers(agent, result, runDir) {
+  if (result.status === 'empty' || !TRIGGER_AGENTS.includes(agent.id)) return result;
+  const found = findTriggers(JSON.parse(readFileSync(result.files.diff, 'utf8')), { agent: agent.id });
+  if (!found.length) return result;
+  const file = join(runDir, `${agent.id}-triggers.json`);
+  writeFileSync(file, `${JSON.stringify({ agent: agent.id, triggers: found }, null, 2)}\n`);
+  return { ...result, triggers: { count: found.length, reasons: summarizeTriggers(found), file } };
+}
+
+/** Whether the agent starts: it has leads or triggers, and this commit was not already reviewed. */
+export const agentStarts = (entry) => entry.status === 'done' && !entry.cache?.hit && ((entry.leads ?? 0) > 0 || (entry.triggers?.count ?? 0) > 0);
+
 /** The scripts never edit files, but the Inspector can when auto-fix is on, so the label has to say which. */
 function modeLabel(autoFix) {
   return autoFix ? 'scripts report-only · auto-fix ON, so the Inspector may edit files in the review step' : 'report-only';
@@ -371,6 +389,7 @@ export function renderSummary(summary) {
         agent.cache?.hit ? 'already reviewed at this commit' : '',
         agent.sizeGate?.decision === 'review-riskiest' ? `size limit hit, riskiest first (${plural(agent.omittedPackets ?? 0, 'part')} skipped)` : '',
       ].filter(Boolean);
+      if (agent.triggers?.count) extras.unshift(`always reviewed: ${describeReasons(agent.triggers.reasons)}`);
       lines.push(`${title}: ${plural(agent.leads, 'lead')} in ${plural(agent.scannedCount, 'file')}${extras.length ? ` · ${extras.join(' · ')}` : ''}`);
     }
   }
@@ -379,11 +398,12 @@ export function renderSummary(summary) {
   const counted = summary.agents.find((agent) => agent.untrackedCount > 0);
   if (counted) lines.push(`Scanned ${plural(counted.scannedCount, 'file')}: ${counted.branchDiffCount} in the branch diff, ${counted.untrackedCount} untracked.`);
   for (const warning of new Set(summary.agents.flatMap((agent) => agent.warnings ?? []))) lines.push(`Warning: ${warning}`);
-  const starting = summary.agents.filter((agent) => agent.status === 'done' && !agent.cache?.hit && agent.leads > 0);
+  const starting = summary.agents.filter(agentStarts);
   if (starting.length) {
     const skipped = summary.agents.filter((agent) => !starting.includes(agent));
     const names = (list) => list.map((agent) => agent.name).join(', ');
-    lines.push(`Next: ${names(starting)} will review ${starting.length === 1 ? 'its' : 'their'} leads. The scripts above used no model tokens; the reviewers do${skipped.length ? `. Skipped: ${names(skipped)} (nothing to review)` : ''}.`);
+    const reviewing = starting.some((agent) => agent.triggers?.count) ? 'leads and always-review triggers' : 'leads';
+    lines.push(`Next: ${names(starting)} will review ${starting.length === 1 ? 'its' : 'their'} ${reviewing}. The scripts above used no model tokens; the reviewers do${skipped.length ? `. Skipped: ${names(skipped)} (nothing to review)` : ''}.`);
   }
   const ticket = summary.ticket;
   if (ticket?.found) lines.push(`Ticket ${ticket.id} (from ${ticket.source}): ${plural(ticket.criteria, 'acceptance criterion', 'acceptance criteria')}${ticket.repositories.length ? `, ${plural(ticket.repositories.length, 'repository', 'repositories')}` : ''}`);
@@ -453,15 +473,16 @@ export function runScan({ repo = process.cwd(), base, ticket, ticketDir, agents,
       emit(runDir, { kind: 'error', agent: agent.id, phase: 'scan', label: error instanceof PlainError ? error.message : 'scan failed' });
       throw error;
     }
-    const entry = { ...agent, ...result, tools: agent.tools, durationMs: now() - toolStart };
+    const entry = { ...agent, ...addTriggers(agent, result, runDir), tools: agent.tools, durationMs: now() - toolStart };
     results.push(entry);
-    emit(runDir, { kind: 'done', agent: agent.id, phase: 'scan', count: entry.leads, label: entry.status === 'empty' ? 'no changes' : undefined });
-    log(`[${index + 1}/${crew.length}] ${agent.name} · ${toolTitles(agent)}: ${entry.status === 'empty' ? 'no changes' : plural(entry.leads, 'lead')} (${seconds(entry.durationMs)})`);
+    emit(runDir, { kind: 'done', agent: agent.id, phase: 'scan', count: entry.leads, triggers: entry.triggers?.count, label: entry.status === 'empty' ? 'no changes' : undefined });
+    log(`[${index + 1}/${crew.length}] ${agent.name} · ${toolTitles(agent)}: ${entry.status === 'empty' ? 'no changes' : `${plural(entry.leads, 'lead')}${entry.triggers ? `, ${plural(entry.triggers.count, 'always-review trigger')}` : ''}`} (${seconds(entry.durationMs)})`);
   }
 
   const first = results.find((entry) => entry.baseRef);
   const scanned = results.filter((entry) => entry.status !== 'empty' && entry.coverage);
   const totalLeads = results.reduce((sum, entry) => sum + (entry.leads ?? 0), 0);
+  const totalTriggers = results.reduce((sum, entry) => sum + (entry.triggers?.count ?? 0), 0);
   const noSupportedLanguage = scanned.length > 0 && scanned.every((entry) => Object.keys(entry.coverage.checked ?? {}).length === 0);
   const withTicket = results.find((entry) => entry.ticket);
   const summary = {
@@ -475,6 +496,7 @@ export function runScan({ repo = process.cwd(), base, ticket, ticketDir, agents,
     ...(usedDefaults ? { usedDefaults: true } : {}),
     ...(noSupportedLanguage ? { noSupportedLanguage: true } : {}),
     totalLeads,
+    ...(totalTriggers ? { totalTriggers } : {}),
     base: first ? { ref: first.baseRef, autoDetected: first.autoDetected } : null,
     ticket: withTicket?.ticket,
     agents: results,

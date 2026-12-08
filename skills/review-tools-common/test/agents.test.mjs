@@ -106,3 +106,22 @@ test('the heredoc that saves findings is allowed by the guard', () => {
     `node ${ROOT}/skills/review-tools-common/save-findings.mjs --agent inspector --input .swag-scan/run/findings-input.json`].join('\n');
   assert.equal(evaluateCommand(command, { cwd: '/work/repo', pluginRoot: ROOT }).allow, true);
 });
+
+test('SS-130: the Analyst and the Security Guard are told to review their always-review triggers, and the Inspector is not', () => {
+  const body = (id) => agents.find((entry) => entry.agent.id === id).body;
+  for (const id of ['analyst', 'security-guard']) {
+    assert.match(body(id), /If your entry has `triggers` \(`count`, `reasons` and `file`\)/, id);
+    assert.match(body(id), /review it even when `leads` is 0/, id);
+    assert.match(body(id), /a trigger is a reason to look, not a finding/, id);
+  }
+  assert.doesNotMatch(body('inspector'), /triggers/);
+  assert.match(body('analyst'), /whether the new endpoint or logic works/);
+  assert.match(body('security-guard'), /who can reach it and what they can do/);
+});
+
+test('SS-130: the run command starts an agent with triggers even at 0 leads, and says why', () => {
+  const run = readFileSync(join(ROOT, 'claude-code', 'skills', 'run', 'SKILL.md'), 'utf8');
+  assert.match(run, /`leads: 0` and no `triggers`/);
+  assert.match(run, /`triggers` is there \(with any number of leads, even 0\)/);
+  assert.match(run, /Review your leads and triggers from `\.swag-scan\/run\/summary\.json`/);
+});
