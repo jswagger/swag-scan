@@ -288,3 +288,15 @@ test('coverage says how many rules found something, so 0 leads is not read as cl
   const counts = noisy.coverage.ruleFamilies.find((entry) => entry.language === 'csharp').rules;
   assert.equal(counts.matched, 2);
 });
+
+test('the rule families line names the rules that found something, and none when nothing matched (SS-136)', (context) => {
+  const quiet = scanFile(context, 'Quiet.cs', ['public class Quiet { public int One() => 1; }']);
+  assert.match(quiet.coverage.ruleFamiliesLine, /0 of \d+ rules found something[;.]/);
+  assert.doesNotMatch(quiet.coverage.ruleFamiliesLine, /found something \(/);
+
+  const noisy = scanFile(context, 'Noisy.cs', ['var md5 = MD5.Create();', 'var f = new BinaryFormatter();']);
+  const csharp = noisy.coverage.ruleFamilies.find((entry) => entry.language === 'csharp').rules;
+  assert.equal(csharp.matchedIds.length, 2);
+  assert.deepEqual(csharp.matchedIds, [...csharp.matchedIds].sort());
+  assert.match(noisy.coverage.ruleFamiliesLine, new RegExp(`2 of \\d+ rules found something \\(${csharp.matchedIds.join(', ')}\\)`));
+});

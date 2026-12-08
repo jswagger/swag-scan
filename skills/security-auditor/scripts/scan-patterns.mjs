@@ -630,7 +630,7 @@ function ruleCounts(language) {
   const matched = new Set(candidates
     .filter((candidate) => languageForPath(candidate.path) === language && ids.has(candidate.ruleId))
     .map((candidate) => candidate.ruleId));
-  return { ran: ids.size, matched: matched.size, matchedNothing: ids.size - matched.size };
+  return { ran: ids.size, matched: matched.size, matchedNothing: ids.size - matched.size, matchedIds: [...matched].sort() };
 }
 
 const languageNames = { python: 'Python', csharp: 'C#', typescript: 'TypeScript', javascript: 'JavaScript', swift: 'Swift' };
@@ -654,7 +654,8 @@ const ruleFamiliesLine = ruleFamilies.length
   ? `Rule families that ran: ${ruleFamilies.map((entry) => {
     const counted = `${entry.ran.length} of ${FAMILY_ORDER.length} families`;
     const missing = entry.notCovered.length ? `, no rules for ${entry.notCovered.join(' or ')}` : '';
-    const found = `, ${entry.rules.matched} of ${entry.rules.ran} rules found something`;
+    // SS-136: name the rules that matched, so "3 of 40" can be checked against the code instead of taken on trust.
+    const found = `, ${entry.rules.matched} of ${entry.rules.ran} rules found something${entry.rules.matchedIds.length ? ` (${entry.rules.matchedIds.join(', ')})` : ''}`;
     return `${entry.label} (${entry.files} ${entry.files === 1 ? 'file' : 'files'}): ${counted}${missing}${found}`;
   }).join('; ')}. No candidates does not mean safe.`
   : 'No scanned files, so no rule families ran.';
