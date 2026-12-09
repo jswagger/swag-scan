@@ -26,8 +26,8 @@ test('the Bug Hunter catalog lists exactly the rules its script can report', () 
 test('rules are counted for the languages that were scanned', () => {
   assert.equal(rulesApplied('code-sweeper', { checked: { 'C#': 3 } }), 6, 'C# skips the Python and JS/TS-only rules');
   assert.equal(rulesApplied('code-sweeper', { checked: { Python: 1 } }), 7);
-  assert.equal(rulesApplied('code-sweeper', { checked: { TypeScript: 1 } }), 8);
-  assert.equal(rulesApplied('code-sweeper', { checked: { Python: 1, 'C#': 1, TypeScript: 1 } }), 9, 'a rule counts once, however many languages use it');
+  assert.equal(rulesApplied('code-sweeper', { checked: { TypeScript: 1 } }), 9);
+  assert.equal(rulesApplied('code-sweeper', { checked: { Python: 1, 'C#': 1, TypeScript: 1 } }), 10, 'a rule counts once, however many languages use it');
   assert.equal(rulesApplied('bug-hunter', { checked: { 'C#': 1 } }), 9);
   assert.equal(rulesApplied('bug-hunter', { checked: { JavaScript: 1 } }), 10);
   assert.equal(rulesApplied('code-sweeper', { checked: { Swift: 1 } }), 9, 'Swift adds SWEEP-113 to 115 to the six general rules left after SWEEP-108 to 110 moved to Test Tailor');

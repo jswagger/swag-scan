@@ -429,6 +429,62 @@ function addSwiftLooseEndCandidates(file, added) {
   flushRun();
 }
 
+// --- JavaScript and TypeScript leftovers (SWEEP-116, the TS/JS counterpart of SWEEP-115) -------
+
+const JS_DEBUG_CALL = /^\s*(?:console\.(?:log|debug|info|trace|dir|table)\s*\(|debugger\s*;?\s*$)/;
+const JS_NOT_COMMENTED_CODE = /^\s*\/\/(?:\/|\s*(?:TODO|FIXME|NOTE|HACK|XXX|eslint|@ts-|prettier|istanbul|c8|region|endregion|webpackChunkName)\b)/i;
+const JS_COMMENTED_CODE = [
+  /^(?:const|let|var)\s+[\w$]+\s*(?::\s*[^=]+)?=\s*\S/,
+  /^(?:await\s+)?[\w$.?]+\([^()]*\);?\s*$/,
+  /^(?:if|for|while|switch)\s*\(.*\)\s*(?:\{\s*|return\b.*;|[\w$.]+.*;)$/,
+  /^return(?:\s+\S.*)?;\s*$/,
+  /^[\w$.[\]]+\s*(?:[+\-*/]?=)\s*[^=\s].*;\s*$/,
+  /^import\b.*\bfrom\s+['"][^'"]+['"];?\s*$/,
+  /^\}\)?;?\s*$/,
+];
+
+function addJsLooseEndCandidates(file, added) {
+  let run = [];
+  const flushRun = () => {
+    if (run.length) {
+      addCandidate({
+        ruleId: 'SWEEP-116',
+        severity: 'dusty',
+        path: file.path,
+        line: run[0].line,
+        signal: 'commented-out-code',
+        priority: 'lower',
+        occurrenceCount: run.length,
+        description: `${run.length === 1 ? 'A commented-out line' : `${run.length} commented-out lines`} of JS/TS code; delete it (version control keeps the history) or say why it stays`,
+        evidence: run[0].text.trim().slice(0, 240),
+      });
+    }
+    run = [];
+  };
+  for (const change of added) {
+    if (JS_DEBUG_CALL.test(change.text)) {
+      flushRun();
+      const call = change.text.trim().match(/^(?:console\.(\w+)|debugger)/);
+      addCandidate({
+        ruleId: 'SWEEP-116',
+        severity: 'dusty',
+        path: file.path,
+        line: change.line,
+        signal: 'debug-leftover',
+        description: `Leftover ${call[1] ? `console.${call[1]}()` : 'debugger'} statement; remove it or use the project's logger`,
+        evidence: change.text.trim().slice(0, 240),
+      });
+      continue;
+    }
+    const comment = change.text.match(/^\s*\/\/\s?(.*)$/);
+    const isCommentedCode = comment && !JS_NOT_COMMENTED_CODE.test(change.text)
+      && JS_COMMENTED_CODE.some((pattern) => pattern.test(comment[1].trim()));
+    if (isCommentedCode && (run.length === 0 || run[run.length - 1].line === change.line - 1)) run.push(change);
+    else { flushRun(); if (isCommentedCode) run.push(change); }
+  }
+  flushRun();
+}
+
 for (const file of report.files) {
   if (isExcluded(file.path)) continue;
   const testFile = isTestFile(file.path);
@@ -445,6 +501,7 @@ for (const file of report.files) {
 
   if (/\.(?:[cm]?[jt]sx?)$/i.test(file.path)) {
     addJsFunctionCandidates(file);
+    if (!testFile) addJsLooseEndCandidates(file, added);
     for (const change of added) {
       const text = change.text.trim();
       if (commentPattern.test(change.text)) continue;

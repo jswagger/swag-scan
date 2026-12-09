@@ -2,6 +2,13 @@
 
 Swag Scan follows [semantic versioning](https://semver.org). It is in beta, so it stays below 1.0.0: a new feature or a change that renames or removes something raises the minor number (0.1.0 to 0.2.0), and a fix, docs or chore change raises the patch number (0.1.0 to 0.1.1). The version lives in `.claude-plugin/plugin.json`, and every pull request raises it and adds an entry here, newest first.
 
+## 0.13.3 - SS-119
+
+The Inspector now catches leftover debugging and commented-out code in TypeScript and JavaScript. The public demo repo (`swag-scan-demo`) planted a cleanup item in TypeScript, a `console.log` and a commented-out block, and the first real run missed it: the Inspector had no leads, so it did no model review. Swift already had this check; TypeScript and JavaScript did not.
+
+- **New rule `SWEEP-116`.** A new `console.log`, `console.debug`, `console.info`, `console.trace`, `console.dir` or `console.table` call, or a `debugger` statement, and (lower priority) runs of commented-out code. `console.error` and `console.warn` are left alone, and so are test files, TODO and lint-directive comments, and prose comments.
+- **Still not caught.** An unused import and a duplicate copy of a helper (the other two planted cleanup items) are not covered yet, so the demo's cleanup row will still be only partly found.
+
 ## 0.13.2 - SS-136
 
 The Security Guard's coverage line now names the rules that found something. Before, it said only "3 of 40 rules found something", which could not be checked against the code. It now reads, for example, "3 of 40 rules found something (SW-602, SW-605, SW-606)". When no rule matched, the line is unchanged. This is the second and last part of SS-136 that changes code; the Swift security check itself was verified on a scratch branch and needs no change.

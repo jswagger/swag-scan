@@ -30,6 +30,7 @@ export const RULE_CATALOG = {
     { id: 'SWEEP-113', languages: SWIFT },
     { id: 'SWEEP-114', languages: SWIFT },
     { id: 'SWEEP-115', languages: SWIFT },
+    { id: 'SWEEP-116', languages: JS_TS },
   ],
   'test-tailor': ['TT-101', 'TT-102', 'TT-103', 'TT-104', 'TT-105', 'TT-106', 'TT-107', 'TT-108', 'TT-109']
     .map((id) => ({ id, languages: ['Python', ...JS_TS] })),
