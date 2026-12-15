@@ -33,6 +33,7 @@ The scripts call `git` with an argument list, not through a shell. Nothing here 
 | `git ls-files --others --exclude-standard -z` | Include untracked, non-ignored text files |
 | `git ls-files -z` | Match changed files against tracked ones |
 | `git grep -n -w -F --untracked -e <symbol> -- <paths>` | Find callers of a changed function |
+| `swag-scan <command>` | The plugin's one command. Reviewers hand in findings with `swag-scan save-findings`, so they no longer run the plugin's scripts one by one |
 | `node <script>.mjs` | The plugin runs its own scripts, nothing else |
 | `open` / `xdg-open` / `cmd /c start` on `.swag-scan/dashboard.html` | Open the live view. In Claude Code this happens when `liveDashboard` is on in the config (the default); from the command line, only with `--open`. |
 
@@ -44,7 +45,7 @@ The scripts call `git` with an argument list, not through a shell. Nothing here 
 - Code around the changes: callers of changed symbols, and files related to them (see `scope.maxRelatedFiles` in the [reference](REFERENCE.md#security-auditor)).
 - A ticket file (`.xml`, `.md` or `.txt`), only if you give a ticket ID (looked up in `ticketSourcePath`), point to one with `--ticket`, or the branch name names one. A Jira XML export is read by a small parser inside Swag Scan; Word and Excel files are not read. Reviewers see only its title, description and acceptance criteria.
 - `~/.swag-scan/settings.json` (or the file named by `SWAG_SCAN_SETTINGS`): your config (ticket folder, target branch, live view, auto-fix, file size limit). The `SWAG_SCAN_TICKET_DIR` and `SWAG_SCAN_EVENTS` environment variables.
-- The `config.json` next to each skill (or the file named by `--config` when you run the Security Auditor scanner yourself).
+- The `config.json` next to each skill (or the file named by `--config` when you run the Security Auditor scanner yourself). The scripts read it; the reviewers do not, because their review steps and language guides are written into their agent files, so they read nothing from the plugin folder.
 
 ## What it writes
 
@@ -52,7 +53,7 @@ The scripts call `git` with an argument list, not through a shell. Nothing here 
 | --- | --- | --- |
 | `~/.swag-scan/settings.json` | Your config: ticket folder, target branch, live view, auto-fix, file size limit | Only when you run `/swag-scan:config` (or `swag-scan config set`). Outside every repository. |
 | `.git/info/exclude` | One added line, `.swag-scan/` | The only write outside `.swag-scan/` and `~/.swag-scan/`. Local to your clone and never committed. Added on the first run, only when git does not already ignore `.swag-scan/`; existing lines are kept. |
-| `.swag-scan/run/` | Scan results, `summary.json`, each agent's findings, `events.jsonl`, and `<agent>-triggers.json` when a change always gets a review | Replaced on every run. The event log holds counts, agent names, file names and finding ids, never code or finding text. A triggers file holds the changed lines of the triggering changes (at most 60 lines each), taken from the diff the scan already read, so it holds code from your change and never leaves your machine. |
+| `.swag-scan/run/` | Scan results, `summary.json`, each agent's findings, `bug-hunter-reports/` (the Analyst's Bug Hunter report, from `swag-scan save-findings --format bug-hunter`), `events.jsonl`, and `<agent>-triggers.json` when a change always gets a review | Replaced on every run. The event log holds counts, agent names, file names and finding ids, never code or finding text. A triggers file holds the changed lines of the triggering changes (at most 60 lines each), taken from the diff the scan already read, so it holds code from your change and never leaves your machine. |
 | `.swag-scan/reports/<commit>/` | `report.md`, `report.html`, `report.json` | The report you read |
 | `.swag-scan/cache/` | Stored reviews | At most 50 entries kept |
 | `.swag-scan/dashboard.html`, `dashboard-data.js` | The live view | Self-contained: no network, no external fonts or scripts |
