@@ -140,6 +140,9 @@ export function ensureLocalExclude(root) {
 }
 
 /** `swag-scan doctor`: what a run needs, checked one by one, each with a next step when it is not right. */
+/** SS-135: the one permission rule that removes most prompts. Doctor only says it; Swag Scan never writes the user's settings. */
+export const PERMISSION_TIP = 'To cut permission prompts, add one rule, `Bash(swag-scan *)`, to the `permissions.allow` list in a Claude Code settings file: `.claude/settings.local.json` in this repository (just you), `.claude/settings.json` (shared with the project) or `~/.claude/settings.json` (every project). You can also add it with /permissions. Swag Scan never changes your settings.';
+
 export function doctor({ repo = process.cwd() } = {}, { env = process.env, home } = {}) {
   const checks = [];
   const add = (status, label, detail, fix) => checks.push({ status, label, detail, ...(fix ? { fix } : {}) });
@@ -186,8 +189,9 @@ export function doctor({ repo = process.cwd() } = {}, { env = process.env, home 
     `Swag Scan doctor: ${ok ? 'ready to run' : 'something needs fixing first'}`,
     ...checks.map((check) => `${mark[check.status]} ${check.label}: ${check.detail}${check.fix ? `\n   Next step: ${check.fix}` : ''}`),
     ...environment.warnings.map((warning) => `🟡 ${warning}`),
+    `💡 ${PERMISSION_TIP}`,
   ].join('\n');
-  return { ok, checks, text };
+  return { ok, checks, tip: PERMISSION_TIP, text };
 }
 
 const plural = (count, word, many = `${word}s`) => `${count} ${count === 1 ? word : many}`;
@@ -724,7 +728,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       process.stdout.write(json ? `${JSON.stringify(state, null, 2)}\n` : `${page}\n`);
     } else {
       const result = reportScan(options);
-      process.stdout.write(json ? `${JSON.stringify(result.report, null, 2)}\n` : result.markdown);
+      process.stdout.write(json ? `${JSON.stringify(result.report, null, 2)}\n` : `${result.markdown.trimEnd()}\n\n${result.report.closing}\n`);
       process.stderr.write(`Report saved: ${relative(process.cwd(), result.kept.markdown) || result.kept.markdown}\n`);
     }
   } catch (error) {

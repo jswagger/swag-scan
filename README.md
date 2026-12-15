@@ -191,7 +191,17 @@ Tickets are Jira XML exports only for now (no Word, Excel, CSV or other trackers
 
 Optional extras after the ticket ID: `--agents analyst,security-guard` runs only some of the crew, and `--fresh` ignores earlier results for this commit and reviews again.
 
-To cut permission prompts, add `Bash(swag-scan *)` to your allowed commands. Every run uses that one command shape.
+### Fewer permission prompts
+
+Claude Code asks before it runs a command it has not seen. To skip those questions for Swag Scan's own command, add one rule to the `permissions.allow` list in a Claude Code settings file:
+
+```json
+{ "permissions": { "allow": ["Bash(swag-scan *)"] } }
+```
+
+Put it in `.claude/settings.local.json` in the repository (just you), `.claude/settings.json` (shared with the project) or `~/.claude/settings.json` (every project). You can also add it with `/permissions` in Claude Code, and `swag-scan doctor` shows the same tip. Swag Scan never writes your settings itself.
+
+The rule matches every `swag-scan` command, including `swag-scan config set`, which changes Swag Scan's own settings file. What will still ask: with auto-fix on, the Inspector's edits to your source files, and any other command or file Claude Code has not seen before. The agents save their findings with `swag-scan save-findings` and no longer read files from the plugin folder.
 
 ### Change the defaults
 
