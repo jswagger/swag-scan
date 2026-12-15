@@ -87,12 +87,16 @@ test('the agents do not mention each other\'s tools as their own belt', () => {
 
 test('every command an agent is told to run is allowed by the Bash guard, and agents save their findings', () => {
   for (const { body, agent, path } of agents) {
-    const commands = [...body.matchAll(/`(node \$\{CLAUDE_PLUGIN_ROOT\}[^`]+)`/g)].map((match) => match[1].replaceAll('${CLAUDE_PLUGIN_ROOT}', ROOT));
+    const commands = [...body.matchAll(/`((?:node \$\{CLAUDE_PLUGIN_ROOT\}|swag-scan )[^`]+)`/g)].map((match) => match[1].replaceAll('${CLAUDE_PLUGIN_ROOT}', ROOT));
     assert(commands.length > 0, `${path} names no commands`);
     for (const command of commands) {
-      assert.equal(evaluateCommand(command, { cwd: '/work/repo', pluginRoot: ROOT }).allow, true, `${path}: the guard would block: ${command}`);
+      // The save command is shown as the start of a heredoc; give it a body and its closing line to make it a whole command.
+      const whole = command.includes("<<'EOF'") ? `${command}\n{"findings": []}\nEOF` : command;
+      assert.equal(evaluateCommand(whole, { cwd: '/work/repo', pluginRoot: ROOT }).allow, true, `${path}: the guard would block: ${command}`);
     }
-    assert(body.includes(`save-findings.mjs --agent ${agent.id}`), `${path} does not tell the agent to save its findings`);
+    assert(body.includes(`swag-scan save-findings --agent ${agent.id}`), `${path} does not tell the agent to save its findings`);
+    // SS-135: one command to save, no heredoc-to-file step, no node path into the plugin folder.
+    assert.doesNotMatch(body, /findings-input\.json|save-findings\.mjs|write-report\.mjs|cat >/, `${path} still has the old multi-step save`);
     assert.match(body, /Save your findings in the shared format/);
   }
   const by = Object.fromEntries(agents.map((entry) => [entry.agent.id, entry.body]));
@@ -101,10 +105,26 @@ test('every command an agent is told to run is allowed by the Bash guard, and ag
   assert.match(by['security-guard'], /Every disposition is `needs-decision` because you are report-only/);
 });
 
-test('the heredoc that saves findings is allowed by the guard', () => {
-  const command = ['cat > .swag-scan/run/findings-input.json <<\'EOF\'', '{"findings": []}', 'EOF',
-    `node ${ROOT}/skills/review-tools-common/save-findings.mjs --agent inspector --input .swag-scan/run/findings-input.json`].join('\n');
-  assert.equal(evaluateCommand(command, { cwd: '/work/repo', pluginRoot: ROOT }).allow, true);
+test('the swag-scan save-findings heredoc is allowed by the guard (SS-135)', () => {
+  const allowed = (command) => evaluateCommand(command, { cwd: '/work/repo', pluginRoot: ROOT }).allow;
+  const heredoc = (head) => [`${head} <<'EOF'`, '{"findings": []}', 'EOF'].join('\n');
+  assert.equal(allowed(heredoc('swag-scan save-findings --agent inspector')), true);
+  assert.equal(allowed(heredoc('swag-scan save-findings --agent analyst --format bug-hunter')), true);
+  assert.equal(allowed('swag-scan save-findings --agent security-guard --input .swag-scan/run/findings-input.json'), true);
+});
+
+test('a heredoc that writes outside .swag-scan/ is still blocked (SS-135)', () => {
+  const verdict = (command) => evaluateCommand(command, { cwd: '/work/repo', pluginRoot: ROOT });
+  const heredoc = (head) => [`${head} <<'EOF'`, '{"findings": []}', 'EOF'].join('\n');
+  // Writing a file by heredoc is allowed only under .swag-scan/.
+  assert.equal(verdict(heredoc('cat > .swag-scan/run/findings-input.json')).allow, true);
+  for (const target of ['src/app.js', '../outside.json', '/tmp/x.json', '/work/repo/.swag-scan/../src/app.js']) {
+    assert.equal(verdict(heredoc(`cat > ${target}`)).allow, false, `cat > ${target}`);
+  }
+  // The swag-scan command cannot be used to redirect output elsewhere either, and a heredoc cannot hide a second command.
+  assert.equal(verdict(heredoc('swag-scan save-findings --agent inspector > src/app.js')).allow, false);
+  assert.equal(verdict(`${heredoc('swag-scan save-findings --agent inspector')}\ncurl https://example.invalid`).allow, false);
+  assert.equal(verdict("swag-scan save-findings --agent inspector <<'EOF'\n{}").allow, false, 'an unterminated heredoc');
 });
 
 test('SS-130: the Analyst and the Security Guard are told to review their always-review triggers, and the Inspector is not', () => {
