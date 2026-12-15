@@ -2,7 +2,8 @@
 // Generates the Claude Code agent files (agents/<id>.md) from the platform-neutral sources:
 //   skills/review-tools-common/personas/<id>.md   who the agent is and how it speaks
 //   skills/review-tools-common/personas/voice-rules.md   the shared rules for the voice
-//   skills/<tool>/SKILL.md   the tool's own review steps (read by the agent at run time)
+//   skills/<tool>/SKILL.md   the tool's own review steps (copied into the agent file, so the agent reads nothing from the plugin folder)
+//   skills/<tool>/references/*.md   Bug Hunter's language guides (copied in the same way)
 // Only the table below is Claude Code specific. Other platforms can be generated from the same sources later.
 //
 // Usage: node scripts/build-agents.mjs [--check]
@@ -83,14 +84,78 @@ function triggerStep(agent) {
 
 const read = (path) => readFileSync(path, 'utf8').trim();
 
+const SCRIPT_FENCES = new Set(['sh', 'bash', 'shell', 'console']);
+const CONFIG_NOTE = "These are this tool's settings. The scripts already applied them, so you do not need to read its config file.";
+const GUIDE_ORDER = ['javascript-typescript', 'csharp', 'python', 'swift'];
+
+/** Moves every markdown heading down by `levels` (to a most six #), so a copied file nests under the agent's own headings. */
+const demote = (text, levels) => text.replace(/^(#{1,6}) /gm, (_, hashes) => `${'#'.repeat(Math.min(6, hashes.length + levels))} `);
+
+/**
+ * SS-135: a tool's review steps, copied from its SKILL.md into the agent file so the agent never has to Read anything from
+ * the plugin folder (each of those reads asks the user for permission). SKILL.md stays the single source, and everything
+ * the agent used to read stays, because the judging guidance sits in the same sections as the setup notes. Only these
+ * change: the front matter and title go; shell script blocks go (those scripts already ran); the target of every link to
+ * a file in the plugin folder goes (the link text stays); and the "Read config.json" instruction becomes a note, since
+ * the scripts already applied those settings. A tool with a references/ folder (Bug Hunter's language guides) gets
+ * those files at the end.
+ */
+export function reviewSteps(tool) {
+  const folder = join(ROOT, 'skills', tool);
+  const source = read(join(folder, 'SKILL.md')).replaceAll('\r\n', '\n').replace(/^---\n[\s\S]*?\n---\n/, '');
+  const kept = [];
+  let inScript = false;
+  for (const line of source.split('\n')) {
+    const fence = /^\s*```(\w*)\s*$/.exec(line);
+    if (inScript) {
+      if (fence) inScript = false;
+      continue;
+    }
+    if (fence && SCRIPT_FENCES.has(fence[1])) {
+      inScript = true;
+      continue;
+    }
+    if (/^# /.test(line) || /^Run the script tests/.test(line)) continue;
+    kept.push(line);
+  }
+  let text = kept.join('\n');
+  const readConfig = /Read \[config\.json\]\(\.\/config\.json\) (?:first|before starting)\./;
+  if (!readConfig.test(text)) throw new Error(`skills/${tool}/SKILL.md no longer has the "Read config.json" line that scripts/build-agents.mjs replaces.`);
+  text = text.replace(readConfig, CONFIG_NOTE);
+
+  const guides = GUIDE_ORDER.filter((name) => existsSync(join(folder, 'references', `${name}.md`)));
+  if (guides.length) {
+    const list = /Load only the \[references\]\(\.\/references\/\) files for languages in `repository_type`:\n(?:[ \t]+- \[[^\]]+\]\(\.\/references\/[^)]+\)\n)+/;
+    if (!list.test(text)) throw new Error(`skills/${tool}/SKILL.md no longer has the language guide list that scripts/build-agents.mjs replaces.`);
+    text = text.replace(list, 'Apply the language guides at the end of this section for the languages in `repository_type`, and no others.\n');
+  }
+  text = text.replace(/\[([^\]]+)\]\((?:\.\.?\/)[^)]*\)/g, '$1').replace(/\n{3,}/g, '\n\n').trim();
+  text = demote(text, 2);
+  if (guides.length) {
+    const files = guides.map((name) => demote(read(join(folder, 'references', `${name}.md`)).replaceAll('\r\n', '\n'), 4));
+    text += `\n\n#### Language guides\n\n${files.join('\n\n')}`;
+  }
+  return text;
+}
+
+/** The agent's own copy of each of its tools' review steps. */
+function reviewMethod(agent) {
+  const tools = agent.tools.map((tool) => `### ${TOOL_TITLES[tool]}\n\n${reviewSteps(tool)}`).join('\n\n');
+  return `## Review method
+
+These are the review steps of ${agent.tools.length === 1 ? 'your tool' : 'each of your tools'}, copied from ${agent.tools.length === 1 ? 'its' : 'their'} SKILL.md. Follow them together with your job above. The scripts already ran, so skip any step that runs one. The \`swag-scan save-findings\` command in your job replaces their steps for writing a report or saving a cache entry. Where a step here conflicts with your job or your limits (asking the user a question, running a script, editing a file, writing a report or a cache entry), your job and your limits win.
+
+${tools}`;
+}
+
 /** Step 2 of the job: read each tool's SKILL.md and know where its saved results are. */
 function readTools(agent) {
   const results = (tool) => `\`.swag-scan/run/${tool}-<name>.json\`: ${RUN_FILES[tool]}`;
   if (agent.tools.length === 1) {
-    return `Read \`\${CLAUDE_PLUGIN_ROOT}/skills/${agent.tool}/SKILL.md\`. Follow its review steps (triage, deep review, classification and report format). Skip its script block: those scripts already ran, and \`TOOLS\` is \`\${CLAUDE_PLUGIN_ROOT}/skills\`. The results are in ${results(agent.tool)}.`;
+    return `Your review steps are in the Review method section below. Follow them (triage, deep review, classification and report format). Their script blocks are left out: those scripts already ran. The results are in ${results(agent.tool)}.`;
   }
   const names = agent.tools.map((tool) => TOOL_TITLES[tool]).join(' and ');
-  return `You carry ${agent.tools.length} tools: ${names}. Read each tool's SKILL.md and follow its review steps (triage, deep review, classification and report format). Skip their script blocks: those scripts already ran, and \`TOOLS\` is \`\${CLAUDE_PLUGIN_ROOT}/skills\`. The first tool's results are in \`.swag-scan/run/summary.json\` and ${results(agent.tool)}; each later tool's are listed under \`alsoTools\` in your entry. Judge each tool's leads on their own, and keep their findings apart: the tool's own sections and labels apply to its findings.\n${agent.tools.map((tool) => `   - ${TOOL_TITLES[tool]}: \`\${CLAUDE_PLUGIN_ROOT}/skills/${tool}/SKILL.md\`, results in ${results(tool)}`).join('\n')}`;
+  return `You carry ${agent.tools.length} tools: ${names}. Their review steps are in the Review method section below, one part for each tool. Follow them (triage, deep review, classification and report format). Their script blocks are left out: those scripts already ran. The first tool's results are in \`.swag-scan/run/summary.json\` and ${results(agent.tool)}; each later tool's are listed under \`alsoTools\` in your entry. Judge each tool's leads on their own, and keep their findings apart: the tool's own sections and labels apply to its findings.\n${agent.tools.map((tool) => `   - ${TOOL_TITLES[tool]}: results in ${results(tool)}`).join('\n')}`;
 }
 
 function job(agent, spec) {
@@ -145,6 +210,8 @@ Your area: ${spec.role}.
 ${voice}
 
 ${job(agent, spec)}
+
+${reviewMethod(agent)}
 `;
 }
 

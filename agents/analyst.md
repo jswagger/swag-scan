@@ -48,7 +48,7 @@ The scripts have already run. The `swag-scan` command scanned this repository wi
 
 1. Read `.swag-scan/run/summary.json`. Find your entry (`id: "analyst"`): its `leads`, `coverage`, `sizeGate`, `cache` and file paths. If `cache.hit` is true, say that this commit was already reviewed, point to `cache.reports`, and stop. If `status` is `empty`, say there is nothing to check and stop.
    If your entry has `triggers` (`count`, `reasons` and `file`), the change is of a kind that always gets a model review, so you review it even when `leads` is 0. Read `triggers.file`: each trigger names its kind, the file, the line range and the changed lines (`excerpt`; `removed` lines are what the change took out). Read the code around each one in the repository. Judge whether the new endpoint or logic works and does what the ticket asked: its inputs, its error paths, its edge cases and its callers. Report what you find as findings like any other; a trigger is a reason to look, not a finding, so never report one as a problem on its own. If a trigger shows nothing wrong, say what you checked under clean. With 0 leads this is your whole review, and your summary says it ran because of the trigger.
-2. Read `${CLAUDE_PLUGIN_ROOT}/skills/bug-hunter/SKILL.md`. Follow its review steps (triage, deep review, classification and report format). Skip its script block: those scripts already ran, and `TOOLS` is `${CLAUDE_PLUGIN_ROOT}/skills`. The results are in `.swag-scan/run/bug-hunter-<name>.json`: diff, context (the ticket), scan, callers and packets. Packets are the ranked pieces of the change to review. Do not run the collector or the scanners again.
+2. Your review steps are in the Review method section below. Follow them (triage, deep review, classification and report format). Their script blocks are left out: those scripts already ran. The results are in `.swag-scan/run/bug-hunter-<name>.json`: diff, context (the ticket), scan, callers and packets. Packets are the ranked pieces of the change to review. Do not run the collector or the scanners again.
    Bug Hunter's report takes your findings as JSON. You have no Write tool, so you hand the JSON over in step 6, as a heredoc on the standard input of `swag-scan save-findings`.
 3. The coverage line and the Unchecked files from your entry are added to the combined report for you. Never put an unchecked file under Clean, and never call the whole change clean when files are unchecked.
 4. If the size gate hit (`sizeGate.decision` is `review-riskiest`), say what was skipped. You never ask the user questions. If you cannot decide, report the item as suspicious and say what to verify.
@@ -62,3 +62,213 @@ The scripts have already run. The `swag-scan` command scanned this repository wi
 - Run only the Swag Scan scripts and plain read-only commands (git status, git diff, git log, file listing). If you need anything else, say what and why instead of running it.
 - Write only under `.swag-scan/` (your findings file and the report script's output).
 - You are one of three agents. Stay in your lane: leave the other agents' areas to them.
+
+## Review method
+
+These are the review steps of your tool, copied from its SKILL.md. Follow them together with your job above. The scripts already ran, so skip any step that runs one. The `swag-scan save-findings` command in your job replaces their steps for writing a report or saving a cache entry. Where a step here conflicts with your job or your limits (asking the user a question, running a script, editing a file, writing a report or a cache entry), your job and your limits win.
+
+### Bug Hunter
+
+A regression safety net for a change set. It answers one question: **what did this change break that was working before, and what new bugs did it introduce?** Node scripts collect evidence and rank it so the agent reads only compact, high-risk packets, then the agent judges what scripts cannot.
+
+#### What this is not
+
+- **Not a linter or type checker.** Do not report anything a compiler, `tsc`, ESLint, ruff, mypy/pyright, Roslyn analyzers, or Sonar would already flag in CI. Do not report style, naming, or cleanliness (use Code Sweeper) or vulnerabilities (use Security Auditor).
+- **Not a whole-repo audit.** Pre-existing problems on lines the diff did not touch are out of scope unless the change makes them reachable or breaks a caller.
+- Stability wins every tie: if changed logic looks risky but is unproven, report it as 🟡 Suspicious instead of dropping it.
+
+#### Configuration
+
+These are this tool's settings. The scripts already applied them, so you do not need to read its config file. Key settings:
+
+- `autoFix` (default `false`): a hard gate. When `false`, **never edit any file**. When `true`, fix only 🔴 Probable Bugs where the correct fix is unambiguous, never 🟡, then tell the user to run their tests.
+- `diff.maxDiffBytes` (default 102400): size gate; see step 2.
+- `repositoryContext`: `null` skips it. Otherwise `{ fileNames, maxLinesPerFile, maxTotalLines }`; matching files are searched from each changed file's folder up to the repository root, with the five nearest unique files included at most.
+- `ticketContext`: optional `{ path, ticketName, maxLines }`. The ticket is chosen from `--ticket` (an ID such as `PROJ-123`, or a path to a file), else `ticketName`, else the ID in the branch name (`feature/PROJ-123`). An ID is looked up as `<ID>.md` or `.txt` in the first ticket folder set of: `--ticket-dir`, `SWAG_SCAN_TICKET_DIR`, `ticketFolder` in `~/.swag-scan/settings.json`, `ticketContext.path`. With a user-level folder set, `ticketContext` can stay `null`. No path is built in.
+- `rules.disabled`, `rules.severityOverrides`, and inline `bug-hunter-ignore[: RULE]` comments tune script noise.
+- `models.<agent>.basic` / `.advanced`: preferred model selectors for your agent (`claude` or `copilot`); `null` or missing means the agent's default model. If model-selectable subagents are unavailable or the entry is unset, do both passes yourself and do not claim a model switch.
+- `report.outputDir` (default `.bug-hunter/reports`): where reports are written when Bug Hunter runs on its own. Keep `.bug-hunter/` out of git with `.git/info/exclude` (or `.gitignore`). Under Swag Scan, reports go to `.swag-scan/reports/<commit>/`.
+
+#### Procedure
+
+Run commands from the repository root. Keep intermediate JSON in `.bug-hunter/run/` and let every later step reuse it; never recollect the diff.
+
+1. **Collect.** Use the provided base ref, else `diff.baseRef`. If the diff is empty, report that and stop.
+2. **Size gate.** Run `check-diff-size` and follow its `decision` (it measures the changed-line text, not the collector's JSON, which is about twice as large). `proceed`: continue. `ask`: show the user its `warning` and the largest files, and ask whether to review in full or only the highest-risk changes; for the latter, pass `--budget-bytes` (use `diff.maxDiffBytes`) to `build-packets`. `review-riskiest`: this is an unattended run (`--non-interactive`, `SWAG_SCAN_NONINTERACTIVE=1`, or `CI`), so never ask. Pass `--non-interactive --budget-bytes <budgetBytes>` to `build-packets`, and state its `notice` in your summary. In every case omitted packets are disclosed in the report. Run `check-diff-size` with `--non-interactive` whenever no one is available to answer, and never wait on a prompt in that case.
+   **Cache.** After `context.json`, read `cache.json`. If `hit` is true, return `entry.summary` and the paths in `entry.reports` with the `reason`, and stop: nothing has changed since that review. A miss continues normally. `--fresh` (the user asks to re-run) forces a miss. Nothing is cached while there are uncommitted changes.
+3. **Context.** `context.json` holds repository and ticket context (empty when those settings are null). Treat repository context as guidance on local patterns and invariants. `ticket.content` is already limited to the ticket's title, description and acceptance criteria; implementation or development logs are removed on purpose because they describe what was built and bias a review, so never go looking for them. Treat that content as context for the intent of the ticket: use it, and anything labeled Acceptance Criteria, to understand why the code was changed and to explain why a finding matters. Do not track, score or report the status of acceptance criteria. Note any `notes` entry (for example, ticket not found) in the final summary.
+4. **Triage (basic model).** For each packet in `packets.json` (already ranked by risk), decide whether each `findings` entry is a true positive in context. Look at `callers` for any `SIGNATURE_CHANGED` hint: does an outside caller still rely on the old contract? Record dismissed findings with a reason. A `confidence: "low"` hint is never reported on its own; surface it only if you confirm it.
+5. **Deep review (advanced model).** Review every remaining packet, highest risk first. Apply the language guides at the end of this section for the languages in `repository_type`, and no others.
+
+   For each packet, ask:
+   - **Regression:** what behavior existed before the change, and which inputs, states, or callers get a different result now? Compare the `-` and `+` rows directly.
+   - **Null and undefined:** for each new or changed function, what happens when each parameter, property, or lookup result is null/undefined/empty, and is that handled the way surrounding code expects?
+   - **Surrounding logic:** the packet shows ±context lines. Read the code before and after the hunk to confirm the existing logic paths still hold. Open the full file only when the packet is not enough.
+   - **Ticket intent:** does anything the ticket describes, including its acceptance criteria, make this change look wrong or incomplete? Use it for reasoning, never as a checklist.
+   - **What the user actually sees:** when a failure scenario depends on how something renders (for example "the dialog opens with no text"), open the code that decides whether it renders at all, such as `message ? <Dialog/> : null`, before you write the evidence. A guard at the call site can turn "shows an empty dialog" into "shows nothing". Name what you read.
+   - **Tests:** if `signals.logicChangedWithoutTests` is true, say which changed behavior has no test coverage in this diff.
+
+   Read each packet once; do not re-derive script output.
+6. **Classify and write findings.** Use the structure below. Every 🔴 needs a concrete failure scenario (specific input or state, and the wrong result). Every 🟡 needs the one specific thing to verify. No generic advice. Merge duplicates, and keep one entry per root cause.
+
+   **Severity.** Use 🔴 for a failure that happens on a normal path, loses or corrupts data, or is exploitable. A problem that only happens on an error path (a network failure, a server error, a rare response shape) and ends in a missing message, a silent failure or an unhandled rejection is 🟡 unless it also loses data or leaves the screen unusable. Say in the evidence which path triggers it, so the rating can be checked.
+7. **Auto-fix** only if `autoFix` is `true` and only 🔴 items with an unambiguous fix; mark them `autoFixed: true` with `fixNote`. Run the narrowest relevant test afterward.
+8. **Write the report.** Save your findings to `.bug-hunter/run/findings.json` and run:
+
+   Then record the run so an identical re-run is instant (skip this if `cache.json` has `"cacheable": false`):
+
+   It prints the markdown path (for the human) and JSON path (for agents). It rejects findings missing a scenario or check, so fix and re-run on error. Return both paths and a short summary. When running as a subagent, return the JSON path as the primary result.
+
+#### Findings structure
+
+```json
+{
+  "probable_bugs": [{
+    "title": "Null user no longer handled in render path",
+    "file": "src/ui.js", "line": 42, "rule": "REMOVED_GUARD",
+    "summary": "The guard that returned early for a missing user was removed.",
+    "snippet": "- if (user === null) return;",
+    "scenario": "loadUser(5) returns null for deleted users; render(user) then throws on user.name.",
+    "recommendation": "Restore the guard or make render null-safe."
+  }],
+  "suspicious": [{
+    "title": "Retry limit changed from 3 to 0",
+    "file": "src/user.js", "line": 11, "rule": "BEHAVIOR_CHANGE_PAIR",
+    "check": "Confirm that disabling retries is intended; callers in jobs/sync.js rely on at least one retry."
+  }],
+  "clean": [{ "area": "src/pay.js totals", "note": "boundary handling unchanged; tests updated" }],
+  "dismissed_script_findings": [{ "rule": "REMOVED_GUARD", "file": "a.js", "line": 3, "reason": "guard moved into caller" }]
+}
+```
+
+- 🔴 **Probable Bugs:** logic that appears to truly cause a regression or bug.
+- 🟡 **Suspicious:** not proven, but likely enough to cause unintended consequences. Over-report here and let the developer decide. The markdown shows the first 15; the JSON keeps all, so order them by likelihood.
+- 🟢 **Clean:** specific changed areas you actually reviewed and found sound. Never imply exhaustive coverage.
+- **⚪ Unchecked:** changed files in a language the tools cannot read (only JavaScript, TypeScript, C#, Python and Swift are supported). List them from `coverage.unchecked`, and begin the report with the `coverage.line` text. Never put an unchecked file under 🟢 Clean, and never say the change is clean overall when files are unchecked.
+
+#### Script output reference
+
+`scan-patterns` rules are change-based signals, not a lint set: `REMOVED_GUARD`, `REMOVED_AWAIT`, `REMOVED_ERROR_HANDLING`, `REMOVED_CLEANUP`, `MISSING_RELEASE` (JavaScript/TypeScript loading-state completion paths), `REMOVED_EARLY_EXIT` (hint), `BEHAVIOR_CHANGE_PAIR`, `SIGNATURE_CHANGED` (hint; feeds `find-callers`), `REMOVED_TEST_ASSERTION`, `TEST_DISABLED`. Caller matching is by name, so treat `callers` as leads. Hunks that only touch comments, imports, blank lines, or formatting are skipped. All scripts use Node.js built-ins only.
+
+#### Language guides
+
+##### JavaScript / TypeScript regression checklist
+
+Review the changed code for these semantic risks. Scripts cannot judge them. Do not report anything a compiler, `tsc`, or ESLint would already flag; focus on what this change breaks that was working before.
+
+###### Hooks and stale closures (React and similar)
+- A changed `useEffect`/`useCallback`/`useMemo` body, or a changed dependency array, can capture values from an earlier render. Ask whether any variable the body reads is now missing from the array on purpose (and what happens if the value changes) or by accident.
+- Removed cleanup in an effect (`return () => ...`) leaks listeners, timers or subscriptions across re-renders and unmounts. `REMOVED_CLEANUP` is the script signal; judge whether the setup is still present.
+- A moved or newly conditional hook changes hook order between renders.
+
+###### State mutation vs. immutability
+- In reducers, stores (Redux, Zustand, signals) and state setters, check that the changed code returns a new object or array. Assigning to a property of the existing state (`state.user.role = x`, `items.push(x)`, `arr.sort()` on state) skips re-renders and breaks memoization and equality checks.
+- A shallow copy that now drops a nested update (spread of the outer object only) is the same class of bug.
+
+###### Promise and async control flow
+- Rewriting a `.then()/.catch()` chain: confirm every branch still returns the promise, so errors reach the caller. A dropped `return` leaves a detached branch that swallows rejections.
+- A removed `await` (`REMOVED_AWAIT`) changes the value's type, lets later code run before the work finishes, and moves errors outside the surrounding `try`.
+- A function that changed between sync and async (`SIGNATURE_CHANGED`: "now async") breaks every caller that uses the return value directly. Check the callers provided.
+- `Promise.all` replaced by sequential awaits (or the reverse) changes ordering and failure behavior.
+
+###### Contracts callers depend on
+- Changed return shape (new `null`/`undefined` case, renamed field, array vs. single item) when callers destructure or index the result.
+- Changed default value, optional parameter, or parameter order.
+- Changed exports, event names, or string constants used elsewhere.
+
+###### Equality and conditions
+- A `BEHAVIOR_CHANGE_PAIR` (`<` to `<=`, `&&` to `||`, a negation toggled): find the boundary input where old and new results differ, and check whether any caller or test depended on it.
+- Truthiness vs. explicit comparison: `if (x)` vs. `x !== undefined` differ for `0`, `''`, `false`.
+
+##### C# / .NET regression checklist
+
+Review the changed code for these semantic risks. Scripts cannot judge them. Do not report anything the compiler, nullable analysis, or Roslyn analyzers would already flag; focus on what this change breaks that was working before.
+
+###### Concurrency and lifetime
+- Find how the changed class is registered (`AddSingleton`, `AddScoped`, `AddTransient`, hosted service, static class). New or changed instance state in a singleton or static class is shared across requests and threads. Check for non-thread-safe collections (`Dictionary`, `List`, `HashSet`) written from concurrent paths, check-then-act sequences without a lock, and mutated fields.
+- A scoped service captured by a singleton, or a `DbContext` used across threads or kept past its request.
+- `async void`, `.Result`, or `.Wait()` introduced into a path that previously awaited (deadlock and exception-loss risk). A removed `await` (`REMOVED_AWAIT`) returns a `Task` where callers expect a value.
+
+###### Entity Framework
+- A changed query is missing `.Include()`/`ThenInclude()`/projection that later code needs. Look at what is read inside any loop after the query: navigation properties touched per item mean one SQL query per item (N+1).
+- `ToList()`/`AsEnumerable()` moved earlier moves filtering into memory; moved later changes when the query executes and which `DbContext` state it sees.
+- A removed `AsNoTracking()` or `SaveChanges()`, or a changed transaction scope, alters what gets persisted.
+
+###### IDisposable and resources
+- A new or changed class that owns streams, connections, timers or handles: does it implement the full dispose pattern, including disposing owned members and handling a second `Dispose` call?
+- A removed `using`/`Dispose`/`finally` (`REMOVED_CLEANUP`, `REMOVED_ERROR_HANDLING`): trace the exception path to see whether the resource is now leaked.
+- Event handlers subscribed (`+=`) with no matching unsubscribe keep objects alive.
+
+###### Contracts callers depend on
+- Changed return type, `Task` vs. value, nullability, thrown exceptions, or default parameter values (`SIGNATURE_CHANGED`). Default values are baked into callers at compile time, so callers in other assemblies keep the old value until rebuilt.
+- A changed public member, enum value (serialized or persisted values shift when reordered), or DTO property name used by JSON or database mapping.
+- Changed `virtual`/`override` behavior affecting derived classes outside the diff.
+
+###### Conditions and data
+- `BEHAVIOR_CHANGE_PAIR` on a comparison, boundary or flag: find the input where old and new results differ.
+- LINQ ordering and `First`/`Single` changes (exception vs. default) and date/time or culture-sensitive parsing changes.
+
+##### Python regression checklist
+
+Review the changed code for these semantic risks. Scripts cannot judge them. Do not report anything ruff, flake8, pylint, mypy, or pyright would already flag; focus on what this change breaks that was working before.
+
+###### asyncio races
+- `asyncio.gather`, `create_task`, or `TaskGroup` over coroutines that read, modify and write the same dict, list, cache, global, or database row without an `asyncio.Lock` or atomic operation. A newly concurrent loop (sequential `await` changed to `gather`) is the usual trigger.
+- A coroutine called without `await` (or a removed `await`: `REMOVED_AWAIT`) now returns a coroutine object instead of a result, and its exceptions are never seen.
+- A `await` added between a check and the use it protects lets another task change state in between.
+- Blocking work added to an async path only matters for the event loop if the call is new in this diff and not already offloaded; confirm before reporting.
+
+###### Duck-typing and return contracts
+- When a function now returns a different type (dict to object, list to generator, `None` in a new case), look at every caller in the provided callers and diff: `data['id']` vs. `data.id`, `len(result)` on a generator, iterating twice over an iterator, truthiness of an empty result.
+- A changed parameter default, order, or keyword name (`SIGNATURE_CHANGED`) silently shifts positional callers.
+- A mutable default argument or shared module-level state *introduced by this change* that functions now mutate.
+- A changed `__eq__`, `__hash__`, `__str__`, or dataclass field order/defaults affects every container or serializer using the type.
+
+###### Exception handling
+- A new or widened `except` (`except Exception:`, bare `except:`) hides failures that used to propagate. Judge by context: does it catch `KeyboardInterrupt`/`asyncio.CancelledError` (bare `except` and `BaseException` do), and is the error logged or re-raised? Swallowing a database or I/O failure is a probable bug; swallowing a missing-key lookup may be intended.
+- A removed `try/except/finally` or `with` block (`REMOVED_ERROR_HANDLING`, `REMOVED_CLEANUP`): trace what now escapes or stays open.
+- `raise ... from None` or re-raising a different type changes what callers catch.
+
+###### Conditions and data
+- `BEHAVIOR_CHANGE_PAIR` on a comparison, `and`/`or`, or `not`: find the boundary input where results differ.
+- Truthiness changes (`if x:` vs. `if x is not None:`) differ for `0`, `''`, `[]`.
+- Changed iteration or sorting order feeding code that assumes the old order; integer vs. true division; timezone-naive vs. aware datetimes.
+
+##### Swift / iOS regression checklist
+
+Review the changed code for these semantic risks. Scripts cannot judge them. Do not report anything the compiler, strict concurrency checking, or SwiftLint would already flag; focus on what this change breaks that was working before. A new `!`, `try!` or `as!` is the Inspector's job (`SWEEP-113`); here, ask whether the change removed the check that used to protect it (`REMOVED_GUARD`).
+
+###### Concurrency and threading
+- A changed `actor` method that reads state, hits an `await`, then uses that state: another call can run in between (re-entrancy). Re-check the invariant after the `await`, not before it.
+- New `@unchecked Sendable` or `nonisolated(unsafe)`: the author is telling the compiler to stop checking. Find the state it hides and whether it is touched from more than one thread.
+- UI state (`@Published` on an `ObservableObject`, `@State`, a view model read by a view) set from a background `Task`, a completion handler or a `DispatchQueue` closure with no `@MainActor` or `MainActor.run`.
+- `DispatchQueue.main.sync` from code that may already run on the main thread, or `DispatchSemaphore.wait()` / `.sync` inside an `async` function (deadlock and thread starvation).
+- A removed `await` (`REMOVED_AWAIT`) means the call now returns a `Task` or runs concurrently with what follows. A long loop in a `Task` with no `Task.checkCancellation()` or `Task.isCancelled` check keeps running after its owner is gone. `Task.detached` drops the caller's priority, actor and cancellation.
+
+###### Retain cycles and lifetime
+- A closure that is stored or escapes (a property, a handler, `NotificationCenter.addObserver(forName:using:)`, `Timer.scheduledTimer`, a Combine `sink`) and captures `self` strongly, when `self` also owns it. Non-escaping closures, short-lived `Task { }` and SwiftUI `struct` views do not need `[weak self]`; do not ask for one there.
+- A Combine `sink` or `assign` whose result is dropped or no longer stored (a removed `.store(in:)`): the subscription is cancelled immediately and the callback never fires. Equally, a stored subscription capturing `self` strongly is a cycle.
+- A new `delegate` property on a class-bound protocol that is not `weak`. A block-based observer with no matching `removeObserver` or token kept. A removed `deinit` cleanup, `invalidate()`, or `defer` (`REMOVED_CLEANUP`).
+
+###### SwiftUI lifecycle and identity
+- Side effects, network calls or heavy work in a view's `init` or `body`: SwiftUI re-creates views constantly, so this runs often and at unpredictable times. Async work belongs in `.task` (which cancels with the view); `.onAppear` can fire more than once and does not cancel.
+- `ForEach` over data whose `id` is unstable (`UUID()` created inline, an index of a mutating array, `\.self` on non-unique values). State and animations are lost or attached to the wrong row.
+- `@StateObject` changed to `@ObservedObject` (or the reverse): the object is then re-created, or no longer owned, whenever the parent view updates. An `@State` initialised from an init parameter will not follow later changes to that parameter.
+- `.task(id:)` removed or its id changed: the work stops (or starts) re-running on the changes it used to react to.
+
+###### Contracts and persistence
+- A new non-optional property on a `Codable` type, or a renamed `CodingKeys` case: old stored data and existing API responses stop decoding. A removed `decodeIfPresent` or `?? default` (`REMOVED_GUARD`) has the same effect.
+- Reordered or renumbered `enum` cases with `Int` raw values, or a changed `String` raw value, that are persisted, sent to a server, or used as a `UserDefaults` or `@AppStorage` value.
+- A changed SwiftData `@Model` or Core Data model (added, removed or retyped property) with no migration plan: the store can fail to open at launch. A renamed `UserDefaults` or `@AppStorage` key silently resets that setting for existing users.
+- Changed return type, `throws`, `async`, argument labels or default values of a `public` or `open` declaration (`SIGNATURE_CHANGED`). Protocol requirement changes that break conformers outside the diff.
+
+###### Availability and platform
+- A newly used API with a higher introduced-in version than the deployment target, with no `#available` check or `@available` annotation. Compiles in the newest Xcode, crashes or fails to launch on the oldest supported iOS.
+- A changed `#if os(...)`, `#if DEBUG` or `#if targetEnvironment(simulator)` block that moves behavior into or out of release builds.
+- Changed `Info.plist` keys or entitlements that the new code depends on (camera, location, push, background modes) without the matching permission string.
+
+###### Conditions and data
+- `BEHAVIOR_CHANGE_PAIR` on a comparison, boundary, flag or range (`0..<count` changed to `0...count` reads one element past the end): find the input where old and new results differ.
+- `first` / `last` / `[index]` / `removeFirst()` on a collection that may now be empty, and integer conversions or arithmetic that can trap (`Int(x)`, `+` on `Int.max`).
+- `Date`, `Calendar`, `DateFormatter` and number formatting changes: the user's locale, time zone and calendar change the result. A formatter without `locale` set to `en_US_POSIX` for fixed-format parsing.
+- `try?` that now replaces a `do/catch` (`REMOVED_ERROR_HANDLING`): the failure is silently turned into `nil` and downstream code may treat that as "no data".
