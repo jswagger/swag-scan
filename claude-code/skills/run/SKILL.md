@@ -27,7 +27,7 @@ If `liveDashboard` is `false`, skip the live view: never start it and never open
 swag-scan dashboard --watch --open
 ```
 
-It opens a page that shows the crew at work and stops by itself when the scan ends. It costs no model tokens. If it fails to start, say so in one sentence and carry on: the scan does not depend on it.
+It opens a page that shows the crew at work and stops by itself when the scan ends. It costs no model tokens. If it fails to start, say so in one sentence and carry on: the scan does not depend on it. When it stops, say nothing about it.
 
 ## 1. Scan (scripts only, no model)
 
@@ -69,6 +69,6 @@ swag-scan report
 
 It reads what the agents saved and prints one decisions-first report: what needs the developer's decision (a table with 🔴 Critical, 🟠 Feature gap / design issue and 🟡 Cleanup / minor), what was fixed, who looked at what, and coverage. Show it to the user as is. Add nothing to the findings and do not merge, re-rank or soften them.
 
-- If it says an agent did not report, tell the user plainly that the area was not reviewed. Do not start that agent again unless the user asks.
+- The command's last lines are the closing message. Show it exactly as printed, as the last thing the user reads, and write nothing after it: no sentence about the live view shutting down, no offer to validate or to do anything else, no summary of the report. It already says what was not reviewed (an agent that did not report, files that could not be checked), so do not repeat it. Do not start an agent that did not report again unless the user asks.
 - The report ends its summary with a next step. Do not add a list of flags.
 - It never says the code is clean. Do not say so either, especially when files are ⚪ Unchecked.

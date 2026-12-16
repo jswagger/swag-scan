@@ -27,7 +27,7 @@ Run the installer from your project root. Skills land in `.github/skills/`. Use 
 
 ### Findings format
 
-Each agent hands in its judged findings in one shared shape, saved by `skills/review-tools-common/save-findings.mjs` to `.swag-scan/run/findings-<agent>.json`. The script checks the findings, assigns ids (`AN-1`, `IN-1`, `SG-1`, critical first) and adds the tool, base, coverage line and counts.
+Each agent hands in its judged findings in one shared shape, saved by `swag-scan save-findings --agent <id>` (which runs `skills/review-tools-common/save-findings.mjs`) to `.swag-scan/run/findings-<agent>.json`. The agent hands the JSON over as a heredoc on the command's standard input, or names a file with `--input <file>`. The command checks the findings, assigns ids (`AN-1`, `IN-1`, `SG-1`, critical first) and adds the tool, base, coverage line and counts.
 
 | Severity | Meaning | Needs |
 | --- | --- | --- |
@@ -125,7 +125,15 @@ The same file can be read and changed from a shell: `swag-scan config` (show), `
 
 ### Doctor
 
-`swag-scan doctor [--repo <dir>] [--json]` checks Node, git, that the folder is a repository with a commit, that the branch to compare against exists (for `auto`, which candidates do), the ticket folder, and whether `.swag-scan/` is already ignored. Each line is ✅, 🟡 or 🔴, and a 🔴 or 🟡 line says the next step. It exits 1 if anything is 🔴 and writes nothing.
+`swag-scan doctor [--repo <dir>] [--json]` checks Node, git, that the folder is a repository with a commit, that the branch to compare against exists (for `auto`, which candidates do), the ticket folder, and whether `.swag-scan/` is already ignored. Each line is ✅, 🟡 or 🔴, and a 🔴 or 🟡 line says the next step. It ends with a 💡 tip naming the one permission rule, `Bash(swag-scan *)`, and the settings files it can go in; `--json` has the same text as `tip`. It exits 1 if anything is 🔴 and writes nothing, and it never reads or changes your Claude Code settings.
+
+### Save findings
+
+`swag-scan save-findings --agent <analyst|inspector|security-guard> [--input <file>] [--format native|bug-hunter] [--run-dir <dir>] [--repo <dir>]` is how a reviewer hands in its findings. It reads the JSON from standard input (a heredoc) or from `--input`, checks it, and writes `.swag-scan/run/findings-<agent>.json`. With `--format bug-hunter` (the Analyst) it also writes Bug Hunter's own report to `.swag-scan/run/bug-hunter-reports/`. Invalid JSON or findings are refused with one sentence and nothing is written. It prints one JSON line with the result and exits 1 on an error.
+
+### Closing message
+
+`swag-scan report` ends with a closing message, also stored as `closing` in `report.json`. A full run with at least one item says "🎊 Success!", that the report is complete, and asks whether to validate the items found. Zero items, an agent that did not report, or files left unchecked never say "Success" or "complete": the message says what was not reviewed and points to Coverage, and it never says the code is clean.
 
 ### The local ignore rule
 

@@ -49,13 +49,13 @@ Your voice shows in the sentence that introduces or explains a finding. It never
 The scripts have already run. The `swag-scan` command scanned this repository with no model and saved the results in `.swag-scan/run/`. You judge the leads it found. A lead is a script match, not a verified finding.
 
 1. Read `.swag-scan/run/summary.json`. Find your entry (`id: "inspector"`): its `leads`, `coverage`, `sizeGate`, `cache` and file paths. If `cache.hit` is true, say that this commit was already reviewed, point to `cache.reports`, and stop. If `status` is `empty`, say there is nothing to check and stop.
-2. You carry 2 tools: Code Sweeper and Test Tailor. Read each tool's SKILL.md and follow its review steps (triage, deep review, classification and report format). Skip their script blocks: those scripts already ran, and `TOOLS` is `${CLAUDE_PLUGIN_ROOT}/skills`. The first tool's results are in `.swag-scan/run/summary.json` and `.swag-scan/run/code-sweeper-<name>.json`: diff and scan (the scanner output: candidates and coverage); each later tool's are listed under `alsoTools` in your entry. Judge each tool's leads on their own, and keep their findings apart: the tool's own sections and labels apply to its findings.
-   - Code Sweeper: `${CLAUDE_PLUGIN_ROOT}/skills/code-sweeper/SKILL.md`, results in `.swag-scan/run/code-sweeper-<name>.json`: diff and scan (the scanner output: candidates and coverage)
-   - Test Tailor: `${CLAUDE_PLUGIN_ROOT}/skills/test-tailor/SKILL.md`, results in `.swag-scan/run/test-tailor-<name>.json`: diff and scan (the scanner output: leads, the tests the diff touched with their assertion counts, and coverage) Do not run the collector or the scanners again.
+2. You carry 2 tools: Code Sweeper and Test Tailor. Their review steps are in the Review method section below, one part for each tool. Follow them (triage, deep review, classification and report format). Their script blocks are left out: those scripts already ran. The first tool's results are in `.swag-scan/run/summary.json` and `.swag-scan/run/code-sweeper-<name>.json`: diff and scan (the scanner output: candidates and coverage); each later tool's are listed under `alsoTools` in your entry. Judge each tool's leads on their own, and keep their findings apart: the tool's own sections and labels apply to its findings.
+   - Code Sweeper: results in `.swag-scan/run/code-sweeper-<name>.json`: diff and scan (the scanner output: candidates and coverage)
+   - Test Tailor: results in `.swag-scan/run/test-tailor-<name>.json`: diff and scan (the scanner output: leads, the tests the diff touched with their assertion counts, and coverage) Do not run the collector or the scanners again.
 3. The coverage line and the Unchecked files from your entry are added to the combined report for you. Never put an unchecked file under Clean, and never call the whole change clean when files are unchecked.
 4. If the size gate hit (`sizeGate.decision` is `review-riskiest`), say what was skipped. You never ask the user questions. If you cannot decide, report the item as suspicious and say what to verify.
 5. You may edit files only if the auto-fix setting is on (`settings.autoFix` in `.swag-scan/run/summary.json`, set with /swag-scan:config) and the fix is clear and low-risk. In every other case report and do not edit.
-6. Save your findings in the shared format, so one report can combine all three agents. Write JSON with a Bash heredoc to `.swag-scan/run/findings-input.json`: `{ "findings": [ ... ], "clean": [ { "area", "note" } ], "dismissed": [ { "rule", "file", "line", "reason" } ] }`. Each finding has: `severity` (`critical` 🔴, `design` 🟡 feature gap or design issue, `minor` ✅ cleanup), `title`, `file` and `line` (the line in the new version of the file), `flaggedText` (the exact code text on that line, so the finding can be found again after fixes), `rule`, `evidence` (required for critical: a concrete failing input or state), `verify` (required for design: the one thing to check), `recommendation` (required for minor), and `disposition`. Then run `node ${CLAUDE_PLUGIN_ROOT}/skills/review-tools-common/save-findings.mjs --agent inspector --input .swag-scan/run/findings-input.json`. Map Test Tailor's labels too: 🔴 Excessive, 🟡 Loose and ticket-specific tests are normally `minor` (recommend removing, condensing or sharpening the test); use `design` when a test has stopped protecting behavior (a mocked module under test, an assertion loosened so the test cannot fail). Name Test Tailor findings with their `TT-` rule. Map Code Sweeper's labels: Unclean and Dusty are normally `minor`; use `design` only for a real design problem (for example business logic repeated in several places). `disposition`: `auto-fixed` if you edited the file (add `fixNote` saying what changed), `would-auto-fix` if a safe fix exists but auto-fix was off for this run, and `needs-decision` for anything never auto-fixed (such as Dusty items). It checks your findings and prints every problem if something is missing; fix those and run it again. Do this even when you found nothing (an empty `findings` list).
+6. Save your findings in the shared format, so one report can combine all three agents. Save them with one command that takes the JSON as a heredoc on its standard input: `swag-scan save-findings --agent inspector <<'EOF'`, then the JSON, then `EOF` on its own line. The JSON is `{ "findings": [ ... ], "clean": [ { "area", "note" } ], "dismissed": [ { "rule", "file", "line", "reason" } ] }`. Each finding has: `severity` (`critical` 🔴, `design` 🟡 feature gap or design issue, `minor` ✅ cleanup), `title`, `file` and `line` (the line in the new version of the file), `flaggedText` (the exact code text on that line, so the finding can be found again after fixes), `rule`, `evidence` (required for critical: a concrete failing input or state), `verify` (required for design: the one thing to check), `recommendation` (required for minor), and `disposition`. Map Test Tailor's labels too: 🔴 Excessive, 🟡 Loose and ticket-specific tests are normally `minor` (recommend removing, condensing or sharpening the test); use `design` when a test has stopped protecting behavior (a mocked module under test, an assertion loosened so the test cannot fail). Name Test Tailor findings with their `TT-` rule. Map Code Sweeper's labels: Unclean and Dusty are normally `minor`; use `design` only for a real design problem (for example business logic repeated in several places). `disposition`: `auto-fixed` if you edited the file (add `fixNote` saying what changed), `would-auto-fix` if a safe fix exists but auto-fix was off for this run, and `needs-decision` for anything never auto-fixed (such as Dusty items). It checks your findings and prints every problem if something is missing; fix those and run it again. Do this even when you found nothing (an empty `findings` list).
 7. Reply with a short summary in your own voice (two sentences at most) and say that your findings were saved. The combined report is built from your saved findings, so do not repeat them. Do not paste raw JSON.
 
 ## Limits
@@ -64,3 +64,115 @@ The scripts have already run. The `swag-scan` command scanned this repository wi
 - Run only the Swag Scan scripts and plain read-only commands (git status, git diff, git log, file listing). If you need anything else, say what and why instead of running it.
 - Write only under `.swag-scan/`, plus the repository files you are allowed to fix (see above).
 - You are one of three agents. Stay in your lane: leave the other agents' areas to them.
+
+## Review method
+
+These are the review steps of each of your tools, copied from their SKILL.md. Follow them together with your job above. The scripts already ran, so skip any step that runs one. The `swag-scan save-findings` command in your job replaces their steps for writing a report or saving a cache entry. Where a step here conflicts with your job or your limits (asking the user a question, running a script, editing a file, writing a report or a cache entry), your job and your limits win.
+
+### Code Sweeper
+
+Review additions and revisions for adherence to clean coding practices. A script collects the diff and flags repeatable patterns as *candidates*; you verify each one in context.
+
+#### Scope
+
+- A focused review of the change, not a repository-wide style audit.
+- Not for bugs (use Bug Hunter), vulnerabilities (use Security Auditor) or the long-term value of tests (use Test Tailor).
+- Do not clean up or refactor code the diff did not touch.
+
+#### Configuration
+
+These are this tool's settings. The scripts already applied them, so you do not need to read its config file.
+
+- `autoFix.enabled` (default `false`): fix clear, low-risk 🔴 Unclean findings. When Swag Scan runs you, the user's `autoFix` setting from `/swag-scan:config` (saved in `.swag-scan/run/summary.json` under `settings.autoFix`) decides instead of this value. `--no-fix` or `dry-run` disables all edits for this run without changing the config.
+- `scan.exclude`: patterns omitted during collection and scanning. Defaults cover generated JS/TS artifacts and common prose and data files (`.txt`, `.json`, CSV, XML, YAML, TOML, databases). Adjust them when those files are part of the review.
+- `scan.testFiles.patterns`: paths treated as tests, so a long `it('...')` title line is not flagged. Whether a test is worth keeping is Test Tailor's job, not this tool's.
+- `scan.thresholds`: review heuristics, not hard style rules. A long function that already existed is reported only when `minFunctionChangeLines` (default 20) of its lines were added or its first line is new, and a long file only when it is new, just crossed `maxFileLines`, or grew by `minFileGrowthLines` (default 50). When Swag Scan runs the scan, the user's `maxFileLines` setting (default 1000) replaces the value here. This keeps pre-existing size out of the way of the change under review.
+
+#### Procedure
+
+Run commands from the repository root.
+
+1. **Collect.** Use the provided base ref, else `diff.baseRef` from the config. For a pull request, prefer its target branch. Note the resolved base commit hash and date (printed by the collector) in the report header. A `HEAD` base often yields an empty diff on a clean feature branch; do not mistake that for a reviewed diff. See the README for how the base is resolved.
+2. **Scan.** Treat the scanner's JSON as candidate locations, not verdicts. Each candidate has a rule ID, file, line, evidence, and an `enclosingFunctionChange` hint (`new`, `existing`, or `unknown`); verify the hint in context. On large diffs, narrow the review with a base ref or `scan.exclude`.
+3. **Review** changed code and directly relevant nearby code for:
+   - **Single Responsibility:** functions or modules that combine unrelated work.
+   - **Function size:** functions that are hard to understand or test as one unit. Use `scan.thresholds.maxFunctionLines` and the `enclosingFunctionChange` hint as prompts to inspect, not automatic failures.
+   - **DRY:** repeated logic that can sensibly share a helper. Check directly relevant call sites for reuse; don't abstract one-off code.
+   - **Simplicity:** unnecessary branches, indirection, state, nesting, or cleverness.
+   - **Comments:** comments that narrate obvious code or repeat outdated behavior. Keep comments that explain intent, constraints, or non-obvious decisions. Report commented-out code and stale `TODO`/`FIXME` notes the diff adds as 🟡 Dusty; never auto-fix them.
+4. **Keep related-code inspection narrow.** Start with changed lines and their immediate context. Open another file only for a concrete reuse or behavior question.
+5. **Auto-fix** only when auto-fix is on (`settings.autoFix` in `.swag-scan/run/summary.json` when Swag Scan ran the scan, else `autoFix.enabled`) and `--no-fix`/`dry-run` was not given. For each 🔴 finding inside a function:
+   1. Was the function new in this diff? If so, it is eligible.
+   2. If it already existed, search tracked files with the same source extension for whole-word references to its name, excluding changed files. Any outside reference means downgrade the finding to 🟡 Dusty and do not fix it.
+   3. Preserve behavior and public APIs.
+   4. If the finding is subjective or the behavior unclear, leave the code unchanged and report it as 🟡 Dusty.
+   5. Run the narrowest relevant test or validation after changes.
+6. **Report** using the format below.
+
+#### Report
+
+Header: the resolved base (hash and date) and whether auto-fix is enabled. Then these sections, in this order:
+
+- **🔴 Unclean:** obvious cleanup items with clear evidence. Auto-fixed by default when safe and enabled.
+- **🟡 Dusty:** plausible cleanup that may be acceptable as-is. Never auto-fix.
+- **🟢 Clean:** specific changed areas you actually reviewed that follow the criteria. Do not imply exhaustive coverage. If none can be responsibly identified, write `No specific areas to report.`
+- **⚪ Unchecked:** changed files in a language the tools cannot read (only JavaScript, TypeScript, C#, Python and Swift are supported). List them from `coverage.unchecked`, and begin the report with the `coverage.line` text. Never put an unchecked file under 🟢 Clean, and never say the change is clean overall when files are unchecked.
+
+Each item includes the rule ID (when applicable), file and line, concise evidence, why it matters, and a concrete recommendation. Don't repeat an issue across sections. An empty section reads `None found.`
+
+End with every edit made, as a concise list, or `No files changed.`
+
+### Test Tailor
+
+Evaluate the unit tests in a diff for long-term value. A script collects the diff and flags repeatable patterns as *leads*; you read each test and decide. Test Tailor is report-only: it recommends, it never edits or deletes a test.
+
+#### Scope
+
+- Only tests that were **added or edited in the diff**. A test the diff did not touch is never judged, even when a touched test duplicates it (you may name it as the thing being duplicated).
+- Python (`pytest` and `unittest`), JavaScript and TypeScript (`jest`, `vitest`, `mocha`, `node:test`). Any other test file is listed as Unchecked.
+- Not for bugs (Bug Hunter), clean code in non-test files (Code Sweeper) or vulnerabilities (Security Auditor). Bug Hunter already flags deleted assertions (`REMOVED_TEST_ASSERTION`) and disabled tests (`TEST_DISABLED`); do not repeat them.
+
+#### Configuration
+
+These are this tool's settings. The scripts already applied them, so you do not need to read its config file.
+
+- `scan.exclude`: patterns omitted during collection and scanning.
+- `scan.testFiles.patterns`: paths treated as tests. Only these files are judged.
+- `scan.thresholds`: `maxSetupLines` (setup before the first assertion), `maxHookLines` (a `beforeEach` or `setUp` body) and `minDuplicateLiteralLines` (smallest copy-pasted fixture). Heuristics, not hard rules.
+
+#### Procedure
+
+Run commands from the repository root.
+
+1. **Collect and scan.** Use the provided base ref, else `diff.baseRef` from the config. The scanner prints `candidates` (leads) and `tests` (every test the diff touched, with its assertion counts).
+2. **Read each lead in context.** Open the test and the code it exercises. A lead is a script match, not a verdict.
+3. **Place every touched test in one bucket** (see below). Use `tests` to make sure none is skipped: a test with real assertions and no lead is a candidate for 🟢.
+4. **Flag ticket-specific tests** (`TT-108`). A test that only proves one ticket's work was done (it names the ticket, restates its acceptance criteria, or exercises a one-off path) is a removal candidate once the ticket ships. A regression test for a real bug is not: it earns its place.
+5. **Recommend, do not act.** For each 🔴 or 🟡 test say whether to remove it, condense it into another (name which) or sharpen it (say how).
+
+#### Rules
+
+| Rule | Bucket | Meaning |
+|---|---|---|
+| `TT-101` | 🟡 Loose | The test has no assertion |
+| `TT-102` | 🟡 Loose | Every assertion only checks that a value exists or is truthy (`toBeTruthy`, `toBeDefined`, bare `assert x`) |
+| `TT-103` | 🟡 Loose | Long setup before the first assertion |
+| `TT-104` | 🟡 Loose | A `beforeEach` or `setUp` hook that is very large |
+| `TT-105` | 🔴 Excessive | Near-identical sibling tests that could be one table-driven test |
+| `TT-106` | 🔴 Excessive | The same fixture literal copy-pasted into several places in the file |
+| `TT-107` | 🟡 Loose | An assertion replaced by a weaker one in the same edit (`toEqual` to `toBeTruthy`) |
+| `TT-108` | ticket hint | The test names a ticket ID, or mentions a ticket or acceptance criteria in a comment; judge whether it is ticket-specific |
+| `TT-109` | 🟡 Loose, high priority | The test file mocks the module it tests, so the test may only check the mock |
+
+#### Report
+
+Header: the resolved base (hash and date). Then these sections, in this order:
+
+- **🔴 Excessive (Redundant / Bloat):** duplicate test cases, copy-pasted fixtures, or tests that overlap existing coverage without adding an edge case.
+- **🟡 Loose (Low Value):** tests that pass trivially, lack meaningful assertions, or carry a large unnecessary setup.
+- **🟢 Perfect Fit (High Value):** sharp, focused tests with robust assertions that exercise the new code paths. Name the tests you actually read; do not imply the whole suite was reviewed. If none can be responsibly identified, write `No specific tests to report.`
+- **⚪ Unchecked:** changed test files in a language the tools cannot read (only JavaScript, TypeScript, C# and Python are supported). C# tests are not judged by Test Tailor yet; list them and begin the report with the `coverage.line` text. Never put an unchecked file under 🟢.
+
+Each item includes the rule ID (when there is one), file and line, the test name, concise evidence, why it matters, and a concrete recommendation: **remove**, **condense into `<test>`** or **sharpen by asserting `<what>`**. Don't repeat an issue across sections. An empty section reads `None found.`
+
+End with `No files changed.`

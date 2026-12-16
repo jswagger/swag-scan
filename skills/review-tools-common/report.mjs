@@ -148,6 +148,7 @@ export function buildReport({ summary, findings, ticket }, { now = new Date(), a
     },
     dismissed,
     nextStep,
+    closing: closingMessage({ counts, agents, coverage: { unchecked: [...unchecked] } }),
   };
 }
 
@@ -196,6 +197,34 @@ function detail(finding) {
   if (finding.recommendation) lines.push(`**Recommendation:** ${finding.recommendation}`, '');
   if (finding.fixNote) lines.push(`**Changed:** ${finding.fixNote}`, '');
   return lines.join('\n').trimEnd();
+}
+
+const listOf = (names) => (names.length > 2 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names.join(' and '));
+
+/**
+ * SS-135: the last lines `swag-scan report` prints, so the run skill shows them as they are and adds nothing.
+ * "Success" and "complete" are said only for a full run: at least one item, every agent that started reported, and no
+ * file was left unchecked. Every other case says what was not reviewed and points to Coverage. It never says "clean".
+ */
+export function closingMessage({ counts, agents, coverage }) {
+  const missing = agents.filter((entry) => entry.state === 'missing').map((entry) => entry.name);
+  const unchecked = coverage.unchecked.length;
+  const items = counts.needsDecision;
+  const offer = `Would you like to validate the ${plural(items, 'item')} found?`;
+  const gaps = [];
+  if (missing.length) gaps.push(`${listOf(missing)} did not report, so ${missing.length === 1 ? 'that area was' : 'those areas were'} not reviewed`);
+  if (unchecked) gaps.push(`${plural(unchecked, 'file')} could not be checked`);
+  if (gaps.length) {
+    return [
+      `⚠️ Swag Scan finished, but this is not a full review: ${gaps.join(', and ')}.`,
+      items ? 'See Coverage for what was not reviewed.' : 'No items were reported, which says nothing about the parts that were not reviewed. See Coverage.',
+      ...(items ? [offer] : []),
+    ].join('\n');
+  }
+  if (!items) {
+    return ['Swag Scan finished, and no items were reported.', 'That does not mean the code has no problems: see Coverage for what was and was not read.'].join('\n');
+  }
+  return ['🎊 Success!', 'Swag Scan finished, and the report is complete ✅.', offer].join('\n');
 }
 
 export function renderMarkdown(report) {

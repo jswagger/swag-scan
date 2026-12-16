@@ -6,6 +6,8 @@
 //                          [--agents analyst,inspector,security-guard] [--fresh] [--json]
 //        swag-scan.mjs config [show|get <key>|set <key> <value>...|unset targetBranch|path] [--this-repo] [--json]   (see settings.mjs)
 //        swag-scan.mjs doctor [--repo <dir>] [--json]     (checks Node, git, the base branch, the ticket folder and the ignore rule)
+//        swag-scan.mjs save-findings --agent <analyst|inspector|security-guard> [--input <file>] [--format native|bug-hunter] [--run-dir <dir>]
+//                                                          (an agent saves its findings; the JSON comes from --input or standard input)
 //        swag-scan.mjs report [--repo <dir>] [--json]     (after the agents have saved their findings)
 //        swag-scan.mjs dashboard [--repo <dir>] [--watch] [--open]   (the live view page: .swag-scan/dashboard.html)
 //
@@ -23,9 +25,11 @@ import { checkCache, toolFingerprint } from './cache.mjs';
 import { emit, readEvents } from './events.mjs';
 import { DASHBOARD_FILE, buildState, watchDashboard, writeDashboard } from './dashboard.mjs';
 import { writeReport } from './report.mjs';
+import { saveFindings } from './save-findings.mjs';
 import { AUTO_BRANCH, loadSettings, parseSetting, renderSettings, saveRepoBranch, saveSettings, SETTING_KEYS, SettingsError, targetBranchFor } from './settings.mjs';
 import { looksLikePath } from './ticket.mjs';
 import { TRIGGER_AGENTS, describeReasons, findTriggers, summarizeTriggers } from './triggers.mjs';
+import { validateAgentReport, writeReport as writeBugHunterReport } from '../bug-hunter/scripts/write-report.mjs';
 
 const COMMON_DIR = dirname(fileURLToPath(import.meta.url));
 const SKILLS_DIR = dirname(COMMON_DIR);
@@ -136,6 +140,9 @@ export function ensureLocalExclude(root) {
 }
 
 /** `swag-scan doctor`: what a run needs, checked one by one, each with a next step when it is not right. */
+/** SS-135: the one permission rule that removes most prompts. Doctor only says it; Swag Scan never writes the user's settings. */
+export const PERMISSION_TIP = 'To cut permission prompts, add one rule, `Bash(swag-scan *)`, to the `permissions.allow` list in a Claude Code settings file: `.claude/settings.local.json` in this repository (just you), `.claude/settings.json` (shared with the project) or `~/.claude/settings.json` (every project). You can also add it with /permissions. Swag Scan never changes your settings.';
+
 export function doctor({ repo = process.cwd() } = {}, { env = process.env, home } = {}) {
   const checks = [];
   const add = (status, label, detail, fix) => checks.push({ status, label, detail, ...(fix ? { fix } : {}) });
@@ -182,8 +189,9 @@ export function doctor({ repo = process.cwd() } = {}, { env = process.env, home 
     `Swag Scan doctor: ${ok ? 'ready to run' : 'something needs fixing first'}`,
     ...checks.map((check) => `${mark[check.status]} ${check.label}: ${check.detail}${check.fix ? `\n   Next step: ${check.fix}` : ''}`),
     ...environment.warnings.map((warning) => `🟡 ${warning}`),
+    `💡 ${PERMISSION_TIP}`,
   ].join('\n');
-  return { ok, checks, text };
+  return { ok, checks, tip: PERMISSION_TIP, text };
 }
 
 const plural = (count, word, many = `${word}s`) => `${count} ${count === 1 ? word : many}`;
@@ -510,11 +518,39 @@ export function runScan({ repo = process.cwd(), base, ticket, ticketDir, agents,
   return summary;
 }
 
-const USAGE = 'Usage: swag-scan.mjs run [<ticket-id>] [--repo <dir>] [--base <ref>] [--ticket <id-or-path>] [--ticket-dir <dir>] [--agents analyst,inspector,security-guard] [--fresh] [--json]\n       swag-scan.mjs report [--repo <dir>] [--json]\n       swag-scan.mjs dashboard [--repo <dir>] [--watch] [--open]\n       swag-scan.mjs config [show|get <key>|set <key> <value>...|unset targetBranch|path] [--this-repo] [--repo <dir>] [--json]\n       swag-scan.mjs doctor [--repo <dir>] [--json]';
+/**
+ * `swag-scan save-findings`: validates an agent's findings and saves them for the combined report. The Analyst's Bug Hunter
+ * format also writes Bug Hunter's own report inside the run folder, so one command does what three steps did before
+ * (a heredoc to a file, the Bug Hunter report script, and the save script). Nothing is written unless everything is valid.
+ */
+export function saveFindingsCommand({ agent, text, format, runDir, now = new Date() }) {
+  const bugHunter = format === 'bug-hunter';
+  let agentReport;
+  if (bugHunter) {
+    try {
+      agentReport = JSON.parse(text);
+    } catch (error) {
+      throw new Error(`The findings are not valid JSON (${error.message}).`);
+    }
+    validateAgentReport(agentReport);
+  }
+  const result = saveFindings({ agent, text, format, runDir, now });
+  if (!bugHunter) return result;
+  const optional = (name) => (existsSync(join(runDir, name)) ? JSON.parse(readFileSync(join(runDir, name), 'utf8')) : undefined);
+  const report = writeBugHunterReport(agentReport, {
+    outputDir: join(runDir, 'bug-hunter-reports'),
+    scan: optional('bug-hunter-scan.json'),
+    packets: optional('bug-hunter-packets.json'),
+    now,
+  });
+  return { ...result, bugHunterReport: { markdown: report.markdownPath, json: report.jsonPath } };
+}
+
+const USAGE = 'Usage: swag-scan.mjs run [<ticket-id>] [--repo <dir>] [--base <ref>] [--ticket <id-or-path>] [--ticket-dir <dir>] [--agents analyst,inspector,security-guard] [--fresh] [--json]\n       swag-scan.mjs save-findings --agent <analyst|inspector|security-guard> [--input <file>] [--format native|bug-hunter] [--run-dir <dir>]\n       swag-scan.mjs report [--repo <dir>] [--json]\n       swag-scan.mjs dashboard [--repo <dir>] [--watch] [--open]\n       swag-scan.mjs config [show|get <key>|set <key> <value>...|unset targetBranch|path] [--this-repo] [--repo <dir>] [--json]\n       swag-scan.mjs doctor [--repo <dir>] [--json]';
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
-  if (!['run', 'report', 'dashboard', 'config', 'doctor'].includes(command)) throw new PlainError(USAGE);
+  if (!['run', 'report', 'dashboard', 'config', 'doctor', 'save-findings'].includes(command)) throw new PlainError(USAGE);
   if (command === 'config') return parseConfigArgs(rest);
   const options = { command };
   for (let i = 0; i < rest.length; i += 1) {
@@ -533,6 +569,10 @@ function parseArgs(argv) {
     else if (command === 'run' && arg === '--ticket-dir') options.ticketDir = value();
     else if (command === 'run' && arg === '--agents') options.agents = value().split(',').map((id) => id.trim()).filter(Boolean);
     else if (command === 'run' && arg === '--fresh') options.fresh = true;
+    else if (command === 'save-findings' && arg === '--agent') options.agent = value();
+    else if (command === 'save-findings' && arg === '--input') options.input = value();
+    else if (command === 'save-findings' && arg === '--format') options.format = value();
+    else if (command === 'save-findings' && arg === '--run-dir') options.runDir = value();
     else throw new PlainError(`Unknown option ${arg}.`);
   }
   return options;
@@ -673,12 +713,22 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       for (const warning of environment.warnings) process.stderr.write(`Warning: ${warning}\n`);
       const summary = runScan({ ...prepareRun(options), log: (line) => process.stderr.write(`${line}\n`) });
       process.stdout.write(json ? `${JSON.stringify(summary, null, 2)}\n` : `${summary.text}\n`);
+    } else if (command === 'save-findings') {
+      if (!options.agent) throw new PlainError(USAGE.split('\n').find((line) => line.includes('save-findings')).trim());
+      let result;
+      try {
+        const text = options.input ? readFileSync(resolve(options.input), 'utf8') : readFileSync(0, 'utf8');
+        result = saveFindingsCommand({ agent: options.agent, text, format: options.format, runDir: resolve(options.runDir ?? join(options.repo ?? '.', '.swag-scan', 'run')) });
+      } catch (error) {
+        throw error instanceof PlainError ? error : new PlainError(error.message);
+      }
+      process.stdout.write(`${JSON.stringify(result)}\n`);
     } else if (command === 'dashboard') {
       const { page, state } = await dashboardScan({ ...options, log: (line) => process.stderr.write(`${line}\n`) });
       process.stdout.write(json ? `${JSON.stringify(state, null, 2)}\n` : `${page}\n`);
     } else {
       const result = reportScan(options);
-      process.stdout.write(json ? `${JSON.stringify(result.report, null, 2)}\n` : result.markdown);
+      process.stdout.write(json ? `${JSON.stringify(result.report, null, 2)}\n` : `${result.markdown.trimEnd()}\n\n${result.report.closing}\n`);
       process.stderr.write(`Report saved: ${relative(process.cwd(), result.kept.markdown) || result.kept.markdown}\n`);
     }
   } catch (error) {

@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { buildAgents } from '../../../scripts/build-agents.mjs';
+import { buildAgents, reviewSteps } from '../../../scripts/build-agents.mjs';
 import { evaluateCommand } from '../../../hooks/guard-bash.mjs';
 import { AGENTS } from '../swag-scan.mjs';
 
@@ -69,8 +69,16 @@ test('every agent carries its persona, the shared voice rules, and its own tool 
     assert.match(body, new RegExp(`You are the ${agent.name}\\b[^.]*Swag Scan crew`), path);
     assert.match(body, /Wording only\./, `${path} is missing the voice rules`);
     assert.match(body, /Serious findings stay plain/);
-    assert(body.includes(`\${CLAUDE_PLUGIN_ROOT}/skills/${agent.tool}/SKILL.md`), path);
-    assert(existsSync(join(ROOT, 'skills', agent.tool, 'SKILL.md')));
+    // SS-135: the review steps are inside the agent file, so the agent reads nothing from the plugin folder.
+    assert.match(body, /^## Review method$/m, path);
+    for (const tool of agent.tools) {
+      assert(existsSync(join(ROOT, 'skills', tool, 'SKILL.md')));
+      assert(body.includes(reviewSteps(tool)), `${path} does not carry the ${tool} review steps`);
+    }
+    assert.doesNotMatch(body, /\$\{CLAUDE_PLUGIN_ROOT\}/, `${path} still points into the plugin folder`);
+    assert.doesNotMatch(body, /Read `[^`]*SKILL\.md`/, `${path} still tells the agent to read a SKILL.md`);
+    assert.doesNotMatch(body, /```(?:sh|bash)\b/, `${path} still has a script block`);
+    assert.doesNotMatch(body, /\]\(\.\.?\//, `${path} still links to a file in the plugin folder`);
     assert(body.includes(`id: "${agent.id}"`));
     assert.match(body, /Never put an unchecked file under Clean/);
     assert.match(body, /You never ask the user questions/);
@@ -83,16 +91,56 @@ test('the agents do not mention each other\'s tools as their own belt', () => {
   const security = agents.find(({ agent }) => agent.id === 'security-guard').body;
   assert.match(security, /report-only/i);
   assert.doesNotMatch(security, /skills\/bug-hunter\/SKILL\.md/);
+  // Each agent carries only its own tools' steps.
+  const by = Object.fromEntries(agents.map((entry) => [entry.agent.id, entry.body]));
+  assert.match(by['security-guard'], /SEC-603/);
+  assert.doesNotMatch(by['security-guard'], /REMOVED_GUARD|SWEEP-1\d\d/);
+  assert.match(by.analyst, /REMOVED_GUARD/);
+  assert.doesNotMatch(by.analyst, /SEC-603/);
+  assert.match(by.inspector, /### Code Sweeper[\s\S]*### Test Tailor/);
+  assert.doesNotMatch(by.inspector, /SEC-603|REMOVED_GUARD/);
+});
+
+test('SS-135: reviewSteps keeps every SKILL.md section and drops only script blocks, link targets and the read-config line, and adds Bug Hunter\'s language guides', () => {
+  for (const tool of ['bug-hunter', 'code-sweeper', 'test-tailor', 'security-auditor']) {
+    const source = readFileSync(join(ROOT, 'skills', tool, 'SKILL.md'), 'utf8').replaceAll('\r\n', '\n');
+    const sections = [...source.matchAll(/^## (.+)$/gm)].map((match) => match[1].trim());
+    const steps = reviewSteps(tool);
+    assert(sections.includes('Procedure') && sections.includes('Configuration'), `${tool} has Procedure and Configuration sections`);
+    for (const name of sections) {
+      assert(new RegExp(`^#### ${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm').test(steps), `${tool}: section "${name}" is kept`);
+    }
+    assert.doesNotMatch(steps, /Read config\.json|\]\(\.\.?\/|^# /m, `${tool} steps still tell the agent to read a plugin file`);
+    assert.match(steps, /The scripts already applied them, so you do not need to read its config file\./, tool);
+    // Every non-script line of the source survives (apart from the title, the read-config line and link targets).
+    const words = (text) => text.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ');
+    const prose = source.replace(/^---\n[\s\S]*?\n---\n/, '').replace(/^\s*```(?:sh|bash)\n[\s\S]*?^\s*```\n?/gm, '');
+    for (const paragraph of prose.split('\n\n').map((chunk) => words(chunk).trim()).filter((chunk) => chunk.length > 60 && !/^#|Read config\.json|Run the script tests|Load only the references|^- \[|^\d+\. \*\*Deep review/.test(chunk))) {
+      const probe = paragraph.slice(0, 60);
+      assert(words(steps.replace(/^#{4,6} /gm, '## ')).includes(probe), `${tool}: lost the passage starting "${probe}"`);
+    }
+  }
+  const hunter = reviewSteps('bug-hunter');
+  assert.match(hunter, /Apply the language guides at the end of this section/);
+  for (const [file, title] of [['javascript-typescript', 'JavaScript / TypeScript'], ['csharp', 'C# / .NET'], ['python', 'Python'], ['swift', 'Swift / iOS']]) {
+    const guide = readFileSync(join(ROOT, 'skills', 'bug-hunter', 'references', `${file}.md`), 'utf8');
+    assert(guide.startsWith(`# ${title} regression checklist`), `${file} guide title`);
+    assert(hunter.includes(`##### ${title} regression checklist`), `${file} guide is in the Bug Hunter steps`);
+  }
 });
 
 test('every command an agent is told to run is allowed by the Bash guard, and agents save their findings', () => {
   for (const { body, agent, path } of agents) {
-    const commands = [...body.matchAll(/`(node \$\{CLAUDE_PLUGIN_ROOT\}[^`]+)`/g)].map((match) => match[1].replaceAll('${CLAUDE_PLUGIN_ROOT}', ROOT));
+    const commands = [...body.matchAll(/`((?:node \$\{CLAUDE_PLUGIN_ROOT\}|swag-scan )[^`]+)`/g)].map((match) => match[1].replaceAll('${CLAUDE_PLUGIN_ROOT}', ROOT));
     assert(commands.length > 0, `${path} names no commands`);
     for (const command of commands) {
-      assert.equal(evaluateCommand(command, { cwd: '/work/repo', pluginRoot: ROOT }).allow, true, `${path}: the guard would block: ${command}`);
+      // The save command is shown as the start of a heredoc; give it a body and its closing line to make it a whole command.
+      const whole = command.includes("<<'EOF'") ? `${command}\n{"findings": []}\nEOF` : command;
+      assert.equal(evaluateCommand(whole, { cwd: '/work/repo', pluginRoot: ROOT }).allow, true, `${path}: the guard would block: ${command}`);
     }
-    assert(body.includes(`save-findings.mjs --agent ${agent.id}`), `${path} does not tell the agent to save its findings`);
+    assert(body.includes(`swag-scan save-findings --agent ${agent.id}`), `${path} does not tell the agent to save its findings`);
+    // SS-135: one command to save, no heredoc-to-file step, no node path into the plugin folder.
+    assert.doesNotMatch(body, /findings-input\.json|save-findings\.mjs|write-report\.mjs|cat >/, `${path} still has the old multi-step save`);
     assert.match(body, /Save your findings in the shared format/);
   }
   const by = Object.fromEntries(agents.map((entry) => [entry.agent.id, entry.body]));
@@ -101,10 +149,26 @@ test('every command an agent is told to run is allowed by the Bash guard, and ag
   assert.match(by['security-guard'], /Every disposition is `needs-decision` because you are report-only/);
 });
 
-test('the heredoc that saves findings is allowed by the guard', () => {
-  const command = ['cat > .swag-scan/run/findings-input.json <<\'EOF\'', '{"findings": []}', 'EOF',
-    `node ${ROOT}/skills/review-tools-common/save-findings.mjs --agent inspector --input .swag-scan/run/findings-input.json`].join('\n');
-  assert.equal(evaluateCommand(command, { cwd: '/work/repo', pluginRoot: ROOT }).allow, true);
+test('the swag-scan save-findings heredoc is allowed by the guard (SS-135)', () => {
+  const allowed = (command) => evaluateCommand(command, { cwd: '/work/repo', pluginRoot: ROOT }).allow;
+  const heredoc = (head) => [`${head} <<'EOF'`, '{"findings": []}', 'EOF'].join('\n');
+  assert.equal(allowed(heredoc('swag-scan save-findings --agent inspector')), true);
+  assert.equal(allowed(heredoc('swag-scan save-findings --agent analyst --format bug-hunter')), true);
+  assert.equal(allowed('swag-scan save-findings --agent security-guard --input .swag-scan/run/findings-input.json'), true);
+});
+
+test('a heredoc that writes outside .swag-scan/ is still blocked (SS-135)', () => {
+  const verdict = (command) => evaluateCommand(command, { cwd: '/work/repo', pluginRoot: ROOT });
+  const heredoc = (head) => [`${head} <<'EOF'`, '{"findings": []}', 'EOF'].join('\n');
+  // Writing a file by heredoc is allowed only under .swag-scan/.
+  assert.equal(verdict(heredoc('cat > .swag-scan/run/findings-input.json')).allow, true);
+  for (const target of ['src/app.js', '../outside.json', '/tmp/x.json', '/work/repo/.swag-scan/../src/app.js']) {
+    assert.equal(verdict(heredoc(`cat > ${target}`)).allow, false, `cat > ${target}`);
+  }
+  // The swag-scan command cannot be used to redirect output elsewhere either, and a heredoc cannot hide a second command.
+  assert.equal(verdict(heredoc('swag-scan save-findings --agent inspector > src/app.js')).allow, false);
+  assert.equal(verdict(`${heredoc('swag-scan save-findings --agent inspector')}\ncurl https://example.invalid`).allow, false);
+  assert.equal(verdict("swag-scan save-findings --agent inspector <<'EOF'\n{}").allow, false, 'an unterminated heredoc');
 });
 
 test('SS-130: the Analyst and the Security Guard are told to review their always-review triggers, and the Inspector is not', () => {

@@ -188,3 +188,70 @@ test('save-findings gives plain errors, and writes nothing when the findings are
   assert.equal(ok.status, 0, ok.stderr);
   assert.equal(JSON.parse(ok.stdout).findings, 0);
 });
+
+// SS-135: `swag-scan save-findings` is the one command agents use to save their findings.
+const swagScan = fileURLToPath(new URL('../swag-scan.mjs', import.meta.url));
+const saveCommand = (args, input) => spawnSync(process.execPath, [swagScan, 'save-findings', ...args], { input, encoding: 'utf8' });
+const BUG_HUNTER_INPUT = JSON.stringify({ probable_bugs: [{ title: 'Guard removed', file: 'app.js', line: 2, scenario: 'f(db, 0) queries anyway.', recommendation: 'Restore the guard.' }], suspicious: [], clean: [{ area: 'app.js', note: 'rest is fine' }] });
+
+test('swag-scan save-findings reads the findings from standard input', (context) => {
+  const { runDir } = scannedRepo(context);
+  const result = saveCommand(['--agent', 'security-guard', '--run-dir', runDir], JSON.stringify({ findings: [critical()], clean: [] }));
+  assert.equal(result.status, 0, result.stderr);
+  const printed = JSON.parse(result.stdout);
+  assert.equal(printed.findings, 1);
+  assert.equal(printed.path, join(runDir, 'findings-security-guard.json'));
+  assert.equal(JSON.parse(readFileSync(printed.path, 'utf8')).findings[0].id, 'SG-1');
+  assert.equal('bugHunterReport' in printed, false);
+});
+
+test('swag-scan save-findings still takes --input <file>', (context) => {
+  const { runDir, repo } = scannedRepo(context);
+  const input = join(repo, 'in.json');
+  writeFileSync(input, JSON.stringify({ findings: [design()], clean: [] }));
+  const result = saveCommand(['--agent', 'inspector', '--input', input, '--run-dir', runDir]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(readFileSync(join(runDir, 'findings-inspector.json'), 'utf8')).findings[0].id, 'IN-1');
+});
+
+test('swag-scan save-findings --format bug-hunter saves the findings and writes Bug Hunter\'s own report inside the run folder', (context) => {
+  const { runDir } = scannedRepo(context);
+  const result = saveCommand(['--agent', 'analyst', '--format', 'bug-hunter', '--run-dir', runDir], BUG_HUNTER_INPUT);
+  assert.equal(result.status, 0, result.stderr);
+  const printed = JSON.parse(result.stdout);
+  assert.equal(JSON.parse(readFileSync(printed.path, 'utf8')).findings[0].id, 'AN-1');
+  assert(printed.bugHunterReport.markdown.startsWith(join(runDir, 'bug-hunter-reports')));
+  assert.match(readFileSync(printed.bugHunterReport.markdown, 'utf8'), /Guard removed/);
+  assert.equal(JSON.parse(readFileSync(printed.bugHunterReport.json, 'utf8')).summary.probableBugs, 1);
+});
+
+test('swag-scan save-findings gives plain errors and exit code 1, and writes nothing when the findings are invalid', (context) => {
+  const { runDir } = scannedRepo(context);
+  const missing = saveCommand(['--run-dir', runDir], '{}');
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /save-findings --agent <analyst\|inspector\|security-guard>/);
+
+  const notJson = saveCommand(['--agent', 'analyst', '--run-dir', runDir], 'not json');
+  assert.equal(notJson.status, 1);
+  assert.match(notJson.stderr, /not valid JSON/);
+
+  const invalid = saveCommand(['--agent', 'inspector', '--run-dir', runDir], '{"findings":[{"severity":"critical","title":"t"}]}');
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /Invalid findings:\n- findings\[0\] "t": "evidence" is required/);
+
+  const badBugHunter = saveCommand(['--agent', 'analyst', '--format', 'bug-hunter', '--run-dir', runDir], JSON.stringify({ probable_bugs: [{ title: 'No scenario' }] }));
+  assert.equal(badBugHunter.status, 1);
+  assert.match(badBugHunter.stderr, /Invalid agent findings:\n- probable_bugs\[0\] "No scenario": "scenario" is required/);
+
+  const badBugHunterJson = saveCommand(['--agent', 'analyst', '--format', 'bug-hunter', '--run-dir', runDir], 'nope');
+  assert.equal(badBugHunterJson.status, 1);
+  assert.match(badBugHunterJson.stderr, /not valid JSON/);
+
+  const badFormat = saveCommand(['--agent', 'analyst', '--format', 'xml', '--run-dir', runDir], '{}');
+  assert.equal(badFormat.status, 1);
+  assert.match(badFormat.stderr, /--format must be native or bug-hunter/);
+
+  for (const name of ['findings-analyst.json', 'findings-inspector.json', 'bug-hunter-reports']) {
+    assert.equal(existsSync(join(runDir, name)), false, `${name} should not exist`);
+  }
+});

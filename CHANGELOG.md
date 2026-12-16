@@ -2,6 +2,16 @@
 
 Swag Scan follows [semantic versioning](https://semver.org). It is in beta, so it stays below 1.0.0: a new feature or a change that renames or removes something raises the minor number (0.1.0 to 0.2.0), and a fix, docs or chore change raises the patch number (0.1.0 to 0.1.1). The version lives in `.claude-plugin/plugin.json`, and every pull request raises it and adds an entry here, newest first.
 
+## 0.14.0 - SS-135
+
+Fewer permission prompts, and a closing message that tells the truth. A spike on Windows showed that the reviewers' prompts came from reading files in the plugin folder and from running several scripts one at a time, while the one command `swag-scan` could be allowed with a single rule.
+
+- **One command to save findings.** `swag-scan save-findings --agent <id>` takes the reviewer's findings as a heredoc, checks them and saves them. The Analyst's Bug Hunter report is written by the same command (`--format bug-hunter`), so the three separate save steps are gone.
+- **No more reads from the plugin folder.** Each reviewer's review steps and, for the Analyst, all four language guides are now written into its agent file. Nothing was cut: the whole text of each skill is kept, and only the script lines, the titles and the "read config.json" line are replaced. The Analyst's prompt is about 10 KB larger as a result, and a reviewer that stops early (a stored review, or nothing to look at) still carries it.
+- **One rule is enough.** README and `swag-scan doctor` show it: add `Bash(swag-scan *)` to `permissions.allow` in a Claude Code settings file. Swag Scan never writes your settings. The rule also matches `swag-scan config set`, and source edits with auto-fix on will still ask.
+- **A closing message from the report command.** `swag-scan report` prints it, and the run skill shows it as is and adds nothing. A full run with items ends "🎊 Success! Swag Scan finished, and the report is complete ✅. Would you like to validate the N items found?". Zero items, an agent that did not report, or unchecked files never say "Success" or "complete": the message says what was not reviewed and points to Coverage.
+- **Not tried yet.** A full live run on Windows with the rule in place. The tests cover the commands, the guard hook and the generated agents.
+
 ## 0.13.3 - SS-119
 
 The Inspector now catches leftover debugging and commented-out code in TypeScript and JavaScript. The public demo repo (`swag-scan-demo`) planted a cleanup item in TypeScript, a `console.log` and a commented-out block, and the first real run missed it: the Inspector had no leads, so it did no model review. Swift already had this check; TypeScript and JavaScript did not.

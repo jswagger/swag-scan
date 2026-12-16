@@ -288,3 +288,16 @@ test('run through the CLI in a repository whose default branch is master, with n
   assert.match(result.stdout, /^Swag Scan: feature\/work vs master \(auto-detected\) · report-only/);
   assert.equal(existsSync(env.SWAG_SCAN_SETTINGS), false, 'nothing is written to the user config');
 });
+
+test('SS-135: doctor shows the one permission rule and where it goes, and writes no settings', (context) => {
+  const repo = repoWith(context);
+  const env = settingsEnv(context, FULL);
+  const result = doctor({ repo }, { env });
+  assert.equal(result.ok, true, result.text);
+  assert.match(result.text, /Bash\(swag-scan \*\)/);
+  assert.match(result.text, /permissions\.allow/);
+  assert.match(result.text, /\.claude\/settings\.local\.json/);
+  assert.match(result.text, /Swag Scan never changes your settings/);
+  assert.equal(result.tip.includes('Bash(swag-scan *)'), true);
+  assert.equal(existsSync(join(repo, '.claude')), false, 'doctor must not create Claude Code settings');
+});

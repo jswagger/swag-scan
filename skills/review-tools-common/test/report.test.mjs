@@ -422,3 +422,59 @@ test('when agents disagree on file counts the report gives each agent its own nu
   }, { now: NOW }));
   assert.match(markdown, /Analyst: 8 changed, 1 excluded, 7 scanned; Security Guard: 8 changed, 0 excluded, 8 scanned/);
 });
+
+// SS-135: `swag-scan report` prints the closing message itself, and says "Success" only for a full run.
+const closingOf = (agents, findings) => buildReport({ summary: summary(agents), findings }, { now: NOW }).closing;
+const allReported = (extra = {}) => ({
+  analyst: saved('analyst', extra.analyst ?? {}),
+  inspector: saved('inspector', extra.inspector ?? {}),
+  'security-guard': saved('security-guard', extra.security ?? {}),
+});
+
+test('closing message, full run: Success, complete, and an offer to validate the items found', () => {
+  const closing = closingOf([agent(0), agent(1), agent(2)], allReported({ security: { findings: [finding(), finding({ title: 'Another', line: 9 })] } }));
+  assert.equal(closing, ['🎊 Success!', 'Swag Scan finished, and the report is complete ✅.', 'Would you like to validate the 2 items found?'].join('\n'));
+  assert.match(closingOf([agent(0), agent(1), agent(2)], allReported({ security: { findings: [finding()] } })), /validate the 1 item found\?$/);
+});
+
+test('closing message, zero items: no Success, no complete, and it does not call the code clean', () => {
+  const closing = closingOf([agent(0), agent(1), agent(2)], allReported());
+  assert.match(closing, /^Swag Scan finished, and no items were reported\./);
+  assert.match(closing, /see Coverage/);
+  assert.doesNotMatch(closing, /Success|complete|clean|validate/i);
+});
+
+test('closing message, an agent did not report: it names the agent, points to Coverage, and is not a Success', () => {
+  const closing = closingOf([agent(0), agent(1), agent(2)], { inspector: saved('inspector', { findings: [finding({ severity: 'minor', recommendation: 'Remove it.', evidence: undefined })] }), 'security-guard': saved('security-guard', {}) });
+  assert.match(closing, /^⚠️ Swag Scan finished, but this is not a full review: Analyst did not report, so that area was not reviewed\./);
+  assert.match(closing, /See Coverage for what was not reviewed\./);
+  assert.match(closing, /Would you like to validate the 1 item found\?$/);
+  assert.doesNotMatch(closing, /Success|complete|clean/i);
+  const two = closingOf([agent(0), agent(1), agent(2)], { 'security-guard': saved('security-guard', {}) });
+  assert.match(two, /Analyst and Inspector did not report, so those areas were not reviewed/);
+  assert.match(two, /No items were reported, which says nothing about the parts that were not reviewed\. See Coverage\./);
+  assert.doesNotMatch(two, /validate/);
+});
+
+test('closing message, files left unchecked: it says how many, even when everything reported, and is not a Success', () => {
+  const unchecked = [{ path: 'styles/a.css', language: 'CSS' }, { path: 'styles/b.css', language: 'CSS' }];
+  const withGaps = [agent(0, { coverage: coverage('Coverage: x.', unchecked) }), agent(1), agent(2)];
+  const closing = closingOf(withGaps, allReported({ security: { findings: [finding()] } }));
+  assert.match(closing, /not a full review: 2 files could not be checked\./);
+  assert.match(closing, /Would you like to validate the 1 item found\?$/);
+  assert.doesNotMatch(closing, /Success|complete|clean/i);
+  assert.match(closingOf(withGaps, allReported()), /1? ?No items were reported, which says nothing about the parts that were not reviewed/);
+  const both = closingOf([agent(0, { coverage: coverage('Coverage: x.', unchecked.slice(0, 1)) }), agent(1), agent(2)], { inspector: saved('inspector', {}), 'security-guard': saved('security-guard', {}) });
+  assert.match(both, /Analyst did not report, so that area was not reviewed, and 1 file could not be checked\./);
+});
+
+test('swag-scan report prints the closing message as its last lines, keeps it out of the report file, and has it in the JSON', (context) => {
+  const repo = repoWithFeature(context);
+  runScan({ repo });
+  const text = spawnSync(process.execPath, [cli, 'report', '--repo', repo], { encoding: 'utf8' });
+  assert.equal(text.status, 0, text.stderr);
+  const json = JSON.parse(spawnSync(process.execPath, [cli, 'report', '--repo', repo, '--json'], { encoding: 'utf8' }).stdout);
+  assert(json.closing.length > 0);
+  assert(text.stdout.endsWith(`\n\n${json.closing}\n`), 'the closing message is the last thing printed');
+  assert.equal(readFileSync(join(repo, '.swag-scan', 'run', 'report.md'), 'utf8').includes(json.closing), false);
+});
