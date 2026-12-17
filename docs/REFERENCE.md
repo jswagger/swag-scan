@@ -72,12 +72,13 @@ Scripts write the scan, finding and report events. In Claude Code, an asynchrono
 A page that shows the crew at work while a scan runs: the five steps, counts, each agent's face with its latest line, a newest-first timeline, and a "waiting for you" note when a permission prompt appears. It is built by a script from the event log, so it costs no model tokens, and the lines are fixed templates, not model output. It never opens by itself unless you ask.
 
 ```bash
-node skills/review-tools-common/swag-scan.mjs dashboard [--watch] [--open]
+node skills/review-tools-common/swag-scan.mjs dashboard [--watch] [--open] [--detach]
 ```
 
 - Writes `.swag-scan/dashboard.html` (self-contained: no network, no external fonts or scripts) and prints its path. With no scan yet it shows "Waiting for a scan".
 - `--watch` keeps the page's data fresh until the scan ends (start it before `run`, or while one is running). The page picks up changes without reloading, and says "Not updating" if the watcher stops.
-- `--open` opens the page in your browser. In Claude Code, `/swag-scan:run` starts the watcher and opens the page for you when `liveDashboard` is on in the config (the default).
+- `--open` opens the page in your browser.
+- `--detach` starts the watcher in its own process and returns at once, printing the page's path. The watcher stops by itself when the scan ends, or after 30 minutes with nothing to show. In Claude Code, `/swag-scan:run` uses `swag-scan dashboard --detach --open` when `liveDashboard` is on in the config (the default). It is a normal command that finishes immediately, not a background task, so nothing is announced after the closing message when the live view ends.
 - The page shows only what events carry: agent, step counts, file names and finding ids. It never tracks whether you approved a prompt.
 
 ### Run everything at once

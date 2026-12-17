@@ -9,7 +9,8 @@
 //        swag-scan.mjs save-findings --agent <analyst|inspector|security-guard> [--input <file>] [--format native|bug-hunter] [--run-dir <dir>]
 //                                                          (an agent saves its findings; the JSON comes from --input or standard input)
 //        swag-scan.mjs report [--repo <dir>] [--json]     (after the agents have saved their findings)
-//        swag-scan.mjs dashboard [--repo <dir>] [--watch] [--open]   (the live view page: .swag-scan/dashboard.html)
+//        swag-scan.mjs dashboard [--repo <dir>] [--watch] [--open] [--detach]   (the live view page: .swag-scan/dashboard.html;
+//                                                          --detach starts the watcher in its own process and returns at once)
 //
 // `run` works without a config (it uses the defaults) and reads targetBranch (the base), maxFileLines and autoFix from
 // the config from /swag-scan:config when there is one; --base and --ticket-dir stay as one-off overrides.
@@ -546,7 +547,7 @@ export function saveFindingsCommand({ agent, text, format, runDir, now = new Dat
   return { ...result, bugHunterReport: { markdown: report.markdownPath, json: report.jsonPath } };
 }
 
-const USAGE = 'Usage: swag-scan.mjs run [<ticket-id>] [--repo <dir>] [--base <ref>] [--ticket <id-or-path>] [--ticket-dir <dir>] [--agents analyst,inspector,security-guard] [--fresh] [--json]\n       swag-scan.mjs save-findings --agent <analyst|inspector|security-guard> [--input <file>] [--format native|bug-hunter] [--run-dir <dir>]\n       swag-scan.mjs report [--repo <dir>] [--json]\n       swag-scan.mjs dashboard [--repo <dir>] [--watch] [--open]\n       swag-scan.mjs config [show|get <key>|set <key> <value>...|unset targetBranch|path] [--this-repo] [--repo <dir>] [--json]\n       swag-scan.mjs doctor [--repo <dir>] [--json]';
+const USAGE = 'Usage: swag-scan.mjs run [<ticket-id>] [--repo <dir>] [--base <ref>] [--ticket <id-or-path>] [--ticket-dir <dir>] [--agents analyst,inspector,security-guard] [--fresh] [--json]\n       swag-scan.mjs save-findings --agent <analyst|inspector|security-guard> [--input <file>] [--format native|bug-hunter] [--run-dir <dir>]\n       swag-scan.mjs report [--repo <dir>] [--json]\n       swag-scan.mjs dashboard [--repo <dir>] [--watch] [--open] [--detach]\n       swag-scan.mjs config [show|get <key>|set <key> <value>...|unset targetBranch|path] [--this-repo] [--repo <dir>] [--json]\n       swag-scan.mjs doctor [--repo <dir>] [--json]';
 
 function parseArgs(argv) {
   const [command, ...rest] = argv;
@@ -564,6 +565,7 @@ function parseArgs(argv) {
     else if (arg === '--json') options.json = true;
     else if (command === 'dashboard' && arg === '--watch') options.watch = true;
     else if (command === 'dashboard' && arg === '--open') options.open = true;
+    else if (command === 'dashboard' && arg === '--detach') options.detach = true;
     else if (command === 'run' && arg === '--base') options.base = value();
     else if (command === 'run' && arg === '--ticket') options.ticket = value();
     else if (command === 'run' && arg === '--ticket-dir') options.ticketDir = value();
@@ -698,6 +700,24 @@ export async function dashboardScan({ repo = process.cwd(), watch = false, open 
   return { page, state: await watchDashboard({ swagDir }) };
 }
 
+/**
+ * SS-142: starts the live view watcher as its own process and returns at once. Claude Code treats a command it started in
+ * the background as a task and announces when it ends, which can make the agent speak after the closing message. A command
+ * that returns immediately has nothing to announce. The watcher stops by itself when the scan ends (or after 30 idle minutes).
+ */
+export async function startDashboardDetached({ repo = process.cwd(), open = false } = {}) {
+  const root = git(resolve(repo), ['rev-parse', '--show-toplevel']);
+  if (!root) throw new PlainError(`${resolve(repo)} is not a git repository, so there is no scan to show.`);
+  const args = [fileURLToPath(import.meta.url), 'dashboard', '--watch', '--repo', root, ...(open ? ['--open'] : [])];
+  const child = spawn(process.execPath, args, { cwd: root, detached: true, stdio: 'ignore', windowsHide: true });
+  await new Promise((resolveStart, rejectStart) => {
+    child.once('error', rejectStart);
+    child.once('spawn', resolveStart);
+  }).catch((error) => { throw new PlainError(`The live view could not start (${error.code ?? error.message}). The scan does not need it.`); });
+  child.unref();
+  return { page: join(root, '.swag-scan', DASHBOARD_FILE), pid: child.pid };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
     const { command, json, ...options } = parseArgs(process.argv.slice(2));
@@ -723,6 +743,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
         throw error instanceof PlainError ? error : new PlainError(error.message);
       }
       process.stdout.write(`${JSON.stringify(result)}\n`);
+    } else if (command === 'dashboard' && options.detach) {
+      const { page, pid } = await startDashboardDetached(options);
+      process.stdout.write(json ? `${JSON.stringify({ page, pid })}\n` : `Live view started in the background. It stops by itself when the scan ends.\n${page}\n`);
     } else if (command === 'dashboard') {
       const { page, state } = await dashboardScan({ ...options, log: (line) => process.stderr.write(`${line}\n`) });
       process.stdout.write(json ? `${JSON.stringify(state, null, 2)}\n` : `${page}\n`);
