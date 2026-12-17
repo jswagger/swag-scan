@@ -27,6 +27,7 @@ import { emit, readEvents } from './events.mjs';
 import { DASHBOARD_FILE, buildState, watchDashboard, writeDashboard } from './dashboard.mjs';
 import { writeReport } from './report.mjs';
 import { saveFindings } from './save-findings.mjs';
+import { isWriteFailure, scanWriteMessage } from './write-errors.mjs';
 import { AUTO_BRANCH, loadSettings, parseSetting, renderSettings, saveRepoBranch, saveSettings, SETTING_KEYS, SettingsError, targetBranchFor } from './settings.mjs';
 import { looksLikePath } from './ticket.mjs';
 import { TRIGGER_AGENTS, describeReasons, findTriggers, summarizeTriggers } from './triggers.mjs';
@@ -670,7 +671,7 @@ export function reportScan({ repo = process.cwd() } = {}) {
   try {
     return writeReport({ runDir: join(root, '.swag-scan', 'run'), repo: root });
   } catch (error) {
-    throw new PlainError(error.message);
+    throw new PlainError(isWriteFailure(error) ? scanWriteMessage(error, 'the report', join(root, '.swag-scan')) : error.message);
   }
 }
 
@@ -692,7 +693,13 @@ export async function dashboardScan({ repo = process.cwd(), watch = false, open 
   // Watching means a scan is about to start. If the run on disk already finished, draw "waiting" first, so the new tab
   // never shows the old run's stats as complete until the new run replaces them.
   const earlier = buildState(readEvents(join(swagDir, 'run')), undefined);
-  const { page, state } = writeDashboard({ swagDir, blank: watch && (earlier.status === 'done' || earlier.status === 'error') });
+  let written;
+  try {
+    written = writeDashboard({ swagDir, blank: watch && (earlier.status === 'done' || earlier.status === 'error') });
+  } catch (error) {
+    throw isWriteFailure(error) ? new PlainError(scanWriteMessage(error, 'the live view page', swagDir)) : error;
+  }
+  const { page, state } = written;
   log(`Live view: ${page}`);
   if (open) openInBrowser(page);
   if (!watch) return { page, state };
