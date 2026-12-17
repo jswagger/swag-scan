@@ -2,6 +2,18 @@
 
 Swag Scan follows [semantic versioning](https://semver.org). It is in beta, so it stays below 1.0.0: a new feature or a change that renames or removes something raises the minor number (0.1.0 to 0.2.0), and a fix, docs or chore change raises the patch number (0.1.0 to 0.1.1). The version lives in `.claude-plugin/plugin.json`, and every pull request raises it and adds an entry here, newest first.
 
+## 0.15.0 - SS-142
+
+Quick fixes from the first side-by-side comparison, plus a check for what a deletion leaves behind.
+
+- **Bold and italic work around code spans in the HTML report.** A line like `**the `foo` call**` no longer shows stray asterisks.
+- **Size leads say how much the branch added.** A long-function lead (SWEEP-106, SWEEP-112, SWEEP-114) now reads "this branch added X of its Y lines (the function is new / already existed)", so a large old function that only grew a little is not mistaken for new bloat. Thresholds are unchanged. The Inspector is told to weigh this.
+- **Bug Hunter checks deleted and moved-away files.** The collector now reports removed and renamed files. For each, the new rule `DELETED_FILE_REFERENCE` searches the repo (`git grep`, including untracked files) for leftover imports and path references, and the Analyst gets one packet per deleted file. Noise is limited: generic names like `index` only count as a path-like reference, hits in other deleted or moved files are ignored, and each file shows at most 10 leads. The coverage line says how many files were checked, how many are still referenced, and how many could not be searched. It does not find indirect references such as `paths.proxySetup` or dynamic imports. New config block `deletedFiles` in the Bug Hunter config.
+- **New rule `SEC-605`.** A JWT-shaped token (three parts) or an encrypted-token shape (five parts) saved in any file, committed or not, is flagged and redacted in the report. Test, fixture and example paths and placeholder values get lower confidence.
+- **Each finding says where its file is.** The report shows "in branch diff" or "untracked, not committed" next to a finding. It is worked out from the diff files at report time, never taken from the model.
+- **Live view no longer talks after the closing message.** `swag-scan dashboard --detach` starts the watcher in its own process and returns at once. `/swag-scan:run` uses it as a normal command instead of a background task, so Claude Code has nothing to announce when the live view ends. The watcher still stops by itself when the scan ends (or after 30 minutes with nothing to show).
+- **Not verified.** SEC-605's five-part shape was written from documentation and has not been checked against a real Cognito `e2e/.auth/user.json`. A scrubbed sample would settle it.
+
 ## 0.14.0 - SS-135
 
 Fewer permission prompts, and a closing message that tells the truth. A spike on Windows showed that the reviewers' prompts came from reading files in the plugin folder and from running several scripts one at a time, while the one command `swag-scan` could be allowed with a single rule.

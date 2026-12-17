@@ -119,11 +119,22 @@ function changedWithin(addedLines, firstLine, lastLine, minChanged = 1) {
 }
 
 /**
+ * How much of a function this diff wrote: how many of its lines (first to last, blanks and comments included, the same
+ * lines `changedWithin` counts) were added, how many lines it spans, and whether its first line is new. This only
+ * describes a function that was already selected; it never decides whether one is reported.
+ */
+function describeChange(addedLines, firstLine, lastLine) {
+  let added = 0;
+  for (const line of addedLines) if (line >= firstLine && line <= lastLine) added += 1;
+  return { addedLines: added, totalLines: lastLine - firstLine + 1, isNew: addedLines.has(firstLine) };
+}
+
+/**
  * @param {string[]} lines      Source lines of the changed file.
  * @param {Set<number>} addedLines  One-based line numbers added in this diff.
- * @param {number} [minChanged]  A function that already existed is reported only when this many of its lines were added.
  * @param {number} maxLines     Longest allowed body, in nonblank non-comment lines.
- * @returns {{ name: string, line: number, bodyLines: number, signature: string }[]}
+ * @param {number} [minChanged]  A function that already existed is reported only when this many of its lines were added.
+ * @returns {{ name: string, line: number, bodyLines: number, signature: string, addedLines: number, totalLines: number, isNew: boolean }[]}
  */
 export function findLongJsFunctions(lines, addedLines, maxLines, minChanged = 1) {
   const found = [];
@@ -135,7 +146,7 @@ export function findLongJsFunctions(lines, addedLines, maxLines, minChanged = 1)
     if (endLine === null || endLine === undefined) return;
     const bodyLines = countBodyLines(lines, open, endLine);
     if (bodyLines <= maxLines || !changedWithin(addedLines, lineIndex + 1, endLine + 1, minChanged)) return;
-    found.push({ name: match.name, line: lineIndex + 1, bodyLines, signature: text.trim() });
+    found.push({ name: match.name, line: lineIndex + 1, bodyLines, signature: text.trim(), ...describeChange(addedLines, lineIndex + 1, endLine + 1) });
   });
   return found;
 }
@@ -174,7 +185,7 @@ function findSwiftBodyStart(lines, start) {
  * @param {Set<number>} addedLines  One-based line numbers added in this diff.
  * @param {number} maxLines     Longest allowed body, in nonblank non-comment lines.
  * @param {number} [minChanged]  A function that already existed is reported only when this many of its lines were added.
- * @returns {{ name: string, line: number, bodyLines: number, signature: string }[]}
+ * @returns {{ name: string, line: number, bodyLines: number, signature: string, addedLines: number, totalLines: number, isNew: boolean }[]}
  */
 export function findLongSwiftFunctions(lines, addedLines, maxLines, minChanged = 1) {
   const found = [];
@@ -188,7 +199,7 @@ export function findLongSwiftFunctions(lines, addedLines, maxLines, minChanged =
     if (endLine === null || endLine === undefined) return;
     const bodyLines = countBodyLines(lines, open, endLine);
     if (bodyLines <= maxLines || !changedWithin(addedLines, lineIndex + 1, endLine + 1, minChanged)) return;
-    found.push({ name, line: lineIndex + 1, bodyLines, signature: text.trim() });
+    found.push({ name, line: lineIndex + 1, bodyLines, signature: text.trim(), ...describeChange(addedLines, lineIndex + 1, endLine + 1) });
   });
   return found;
 }

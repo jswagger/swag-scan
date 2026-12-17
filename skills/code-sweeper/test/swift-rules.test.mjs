@@ -176,3 +176,11 @@ test('Swift files are scanned by the general rules too, such as the file-size ru
   const source = Array.from({ length: 520 }, (_, index) => `let value${index} = ${index}`).join('\n');
   assert.equal(only(scanSwift(context, 'Big.swift', source), 'SWEEP-111').length, 1);
 });
+
+test('SWEEP-114 says how many lines of a Swift function this diff added and whether it is new', () => {
+  const lines = ['    func build() throws -> Feed {', ...body(30), '    }'];
+  const all = findLongSwiftFunctions(lines, allAdded(lines), 5);
+  assert.deepEqual(all.map(({ addedLines, totalLines, isNew }) => ({ addedLines, totalLines, isNew })), [{ addedLines: 32, totalLines: 32, isNew: true }]);
+  const some = findLongSwiftFunctions(lines, new Set(Array.from({ length: 22 }, (_, index) => index + 5)), 5, 20);
+  assert.deepEqual(some.map(({ addedLines, totalLines, isNew }) => ({ addedLines, totalLines, isNew })), [{ addedLines: 22, totalLines: 32, isNew: false }]);
+});

@@ -1,5 +1,5 @@
 // Secret rules for the Security Auditor (SS-104): well-known provider key formats in any changed file, literal values in
-// committed `.env` files, and literal credentials in MCP configuration. The value of a secret is never printed: the
+// committed `.env` files, literal credentials in MCP configuration, and (SS-142) JWT-shaped tokens in any file. The value of a secret is never printed: the
 // evidence has it replaced, and the description names only the provider.
 
 import { createReporter, linesFor } from './rule-helpers.mjs';
@@ -38,6 +38,13 @@ const PLIST_STRING = /<string>\s*([^<]*?)\s*<\/string>/;
 const APPLE_SETTING_REFERENCE = /^\$[({]|^\$\(inherited\)$/;
 const APPLE_SYSTEM_KEY = /^(?:NS|UI|CF|LS|LSApplication|ITS)[A-Z]/;
 
+// SEC-605 (SS-142): session and identity tokens saved in a file, for example a test login's saved state in a JSON file.
+// A signed token (JWT) is three base64url parts that start with `eyJ`; an encrypted one (JWE) has five, and its second
+// part can be empty. Every part must be long enough to be real, so `eyJ...` and `eyJhbGciOi.xxx` do not match.
+const TOKEN_SHAPE = /\beyJ[\w-]{10,}(?:\.[\w-]*\.[\w-]{8,}\.[\w-]{10,}\.[\w-]{8,}|\.[\w-]{10,}\.[\w-]{10,})(?![\w-]|\.[\w-])/g;
+// Test, fixture and example paths often hold made-up tokens, so a hit there is lower confidence.
+const SAMPLE_PATH = /(?:^|\/)(?:__tests__|__mocks__|tests?|specs?|fixtures?|examples?|samples?|mocks?|testdata)\/|\.(?:test|spec)\.|\.(?:example|sample)(?:\.|$)/i;
+
 const isPlaceholder = (value) => !value || PLACEHOLDER.test(value) || /^(.)\1{5,}$/.test(value);
 
 function redactAll(text, matches) {
@@ -67,6 +74,20 @@ export function createSecretsRules() {
         const lower = matches.every((match) => match.provider.lower);
         report('SEC-601', change, `A ${providers.join(' and ')} credential is written into the code or config; anyone who can read the repository can use it. Rotate it, remove it from history and load it from the environment or a secret store`, {
           evidence: redactAll(change.text, matches),
+          ...(lower ? { confidence: 'lower' } : {}),
+        });
+      }
+
+      // SEC-605: a JWT-shaped or five-part encrypted token, in any file (JSON included), committed or not.
+      const tokens = [...change.text.matchAll(TOKEN_SHAPE)].map((match) => ({
+        value: match[0],
+        label: match[0].split('.').length === 5 ? 'encrypted token' : 'JWT',
+      }));
+      if (tokens.length > 0) {
+        const lower = SAMPLE_PATH.test(path) || tokens.every((token) => PLACEHOLDER.test(token.value));
+        const kinds = [...new Set(tokens.map((token) => token.label))].join(' and ');
+        report('SEC-605', change, `A ${kinds} is written into this file; anyone who can read the file can replay it until it expires. Keep saved login state and tokens out of the repository (add the file to .gitignore), and treat the token as exposed if it was real`, {
+          evidence: redactAll(change.text, tokens),
           ...(lower ? { confidence: 'lower' } : {}),
         });
       }

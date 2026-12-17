@@ -5,14 +5,24 @@
 
 const escapeHtml = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-/** Inline formatting on text that is not yet escaped. Code spans are cut out first so their contents stay literal. */
+// Marks where a code span was set aside. It is stripped from the input first, so text can never forge one.
+const HOLE = '\u0000';
+
+/**
+ * Inline formatting on text that is not yet escaped. Code spans are set aside first so their contents stay literal,
+ * then bold and italic are matched across the gaps they leave (so `**Three `as any` casts**` is bold with code inside),
+ * and the code spans are put back last.
+ */
 function inline(text) {
-  return text.split(/(`[^`]+`)/).map((part, index) => {
-    if (index % 2) return `<code>${escapeHtml(part.slice(1, -1))}</code>`;
-    return escapeHtml(part)
-      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-      .replace(/(^|[\s(])_(.+?)_(?=[\s).,;:]|$)/g, '$1<em>$2</em>');
-  }).join('');
+  const codes = [];
+  const withHoles = text.replaceAll(HOLE, '').replace(/`([^`]+)`/g, (_match, code) => {
+    codes.push(code);
+    return `${HOLE}${codes.length - 1}${HOLE}`;
+  });
+  return escapeHtml(withHoles)
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[\s(\u0000])_(.+?)_(?=[\s).,;:\u0000]|$)/g, '$1<em>$2</em>')
+    .replace(/\u0000(\d+)\u0000/g, (_match, index) => `<code>${escapeHtml(codes[Number(index)])}</code>`);
 }
 
 /** Splits a table row on pipes that are not escaped as \| (the report escapes pipes inside cells). */

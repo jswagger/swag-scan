@@ -73,5 +73,15 @@ export function renderCoverageLine(coverage) {
     const more = (coverage.nonCodeFiles ?? []).length - names.length;
     parts.push(`${plural(coverage.nonCode)} of data or docs, not code${names.length ? ` (${names.join(', ')}${more > 0 ? `, and ${more} more` : ''})` : ''}`);
   }
+  // Bug Hunter's deleted-file check: say how many were looked at, so silence is never read as "not looked at".
+  const deleted = coverage.deletedFiles;
+  if (deleted && (deleted.checked > 0 || deleted.notChecked > 0)) {
+    const notSearched = deleted.notChecked > 0 ? `, ${plural(deleted.notChecked)} could not be searched` : '';
+    if (deleted.checked > 0) {
+      parts.push(`Deleted files: ${plural(deleted.checked)} checked for leftover references, ${deleted.referenced > 0 ? `${plural(deleted.referenced)} still referenced` : 'none still referenced'}${notSearched}`);
+    } else {
+      parts.push(`Deleted files: ${plural(deleted.notChecked)} could not be searched for leftover references`);
+    }
+  }
   return `Coverage: ${parts.join(' · ')}.`;
 }

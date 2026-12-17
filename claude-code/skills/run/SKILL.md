@@ -21,13 +21,13 @@ A missing config is fine: if `configured` is `false`, carry on. The run uses the
 
 The values decide the rest: the branch to compare against is `repoTargetBranch` if it is there, otherwise `targetBranch` (`auto` means the scan detects it), the ticket folder is `ticketSourcePath`, and the live view follows `liveDashboard`. Nobody passes those as flags.
 
-If `liveDashboard` is `false`, skip the live view: never start it and never open a browser. If it is `true`, start the live view in the background (do not wait for it):
+If `liveDashboard` is `false`, skip the live view: never start it and never open a browser. If it is `true`, start it with this one command:
 
 ```sh
-swag-scan dashboard --watch --open
+swag-scan dashboard --detach --open
 ```
 
-It opens a page that shows the crew at work and stops by itself when the scan ends. It costs no model tokens. If it fails to start, say so in one sentence and carry on: the scan does not depend on it. When it stops, say nothing about it.
+It returns at once, and the page keeps updating in its own process. Run it as an ordinary command, never as a background task: a background task announces itself when it ends, and that notice would reach you after the closing message. It opens a page that shows the crew at work and stops by itself when the scan ends. It costs no model tokens. If it fails to start, say so in one sentence and carry on: the scan does not depend on it. When it stops, say nothing about it, and if a notice about it ever arrives later, write nothing in reply.
 
 ## 1. Scan (scripts only, no model)
 

@@ -38,3 +38,32 @@ test('the page is self-contained, themed, and escapes its title', () => {
   assert.match(page, /prefers-color-scheme: dark/);
   assert.doesNotMatch(page, /<link|<script|https?:\/\//, 'no network, no scripts');
 });
+
+test('bold and italic work around a code span, in a table cell, heading, paragraph and bullet', () => {
+  const html = markdownToHtml([
+    '### AN-2 **Three `as any` casts**', '',
+    '| # | Item |', '| --- | --- |', '| AN-2 | **Three `as any` casts** hide errors |', '',
+    'A paragraph with **bold `code` inside** and _italic `code` too_.', '',
+    '- **Bullet `x` bold**',
+  ].join('\n'));
+  assert.match(html, /<h3>AN-2 <strong>Three <code>as any<\/code> casts<\/strong><\/h3>/);
+  assert.match(html, /<td><strong>Three <code>as any<\/code> casts<\/strong> hide errors<\/td>/);
+  assert.match(html, /<p>A paragraph with <strong>bold <code>code<\/code> inside<\/strong> and <em>italic <code>code<\/code> too<\/em>\.<\/p>/);
+  assert.match(html, /<li><strong>Bullet <code>x<\/code> bold<\/strong><\/li>/);
+  assert.doesNotMatch(html, /\*\*/, 'no raw asterisks are left');
+});
+
+test('code that contains ** or _ stays literal and escaped', () => {
+  const html = markdownToHtml('Use `a ** b` and `snake_case_name` and `<b>` in **bold**.');
+  assert.match(html, /<code>a \*\* b<\/code>/);
+  assert.match(html, /<code>snake_case_name<\/code>/);
+  assert.match(html, /<code>&lt;b&gt;<\/code>/);
+  assert.match(html, /<strong>bold<\/strong>/);
+});
+
+test('markup in a bold title with code stays escaped, and a forged placeholder is ignored', () => {
+  const html = markdownToHtml(['### **<script>alert(1)</script> `<img src=x>`**', '', 'Plain \u00000\u0000 text with `real`.'].join('\n'));
+  assert.doesNotMatch(html, /<script|<img/);
+  assert.match(html, /<strong>&lt;script&gt;alert\(1\)&lt;\/script&gt; <code>&lt;img src=x&gt;<\/code><\/strong>/);
+  assert.match(html, /<p>Plain 0 text with <code>real<\/code>\.<\/p>/);
+});

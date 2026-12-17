@@ -72,12 +72,13 @@ Scripts write the scan, finding and report events. In Claude Code, an asynchrono
 A page that shows the crew at work while a scan runs: the five steps, counts, each agent's face with its latest line, a newest-first timeline, and a "waiting for you" note when a permission prompt appears. It is built by a script from the event log, so it costs no model tokens, and the lines are fixed templates, not model output. It never opens by itself unless you ask.
 
 ```bash
-node skills/review-tools-common/swag-scan.mjs dashboard [--watch] [--open]
+node skills/review-tools-common/swag-scan.mjs dashboard [--watch] [--open] [--detach]
 ```
 
 - Writes `.swag-scan/dashboard.html` (self-contained: no network, no external fonts or scripts) and prints its path. With no scan yet it shows "Waiting for a scan".
 - `--watch` keeps the page's data fresh until the scan ends (start it before `run`, or while one is running). The page picks up changes without reloading, and says "Not updating" if the watcher stops.
-- `--open` opens the page in your browser. In Claude Code, `/swag-scan:run` starts the watcher and opens the page for you when `liveDashboard` is on in the config (the default).
+- `--open` opens the page in your browser.
+- `--detach` starts the watcher in its own process and returns at once, printing the page's path. The watcher stops by itself when the scan ends, or after 30 minutes with nothing to show. In Claude Code, `/swag-scan:run` uses `swag-scan dashboard --detach --open` when `liveDashboard` is on in the config (the default). It is a normal command that finishes immediately, not a background task, so nothing is announced after the closing message when the live view ends.
 - The page shows only what events carry: agent, step counts, file names and finding ids. It never tracks whether you approved a prompt.
 
 ### Run everything at once
@@ -135,6 +136,8 @@ The same file can be read and changed from a shell: `swag-scan config` (show), `
 
 `swag-scan report` ends with a closing message, also stored as `closing` in `report.json`. A full run with at least one item says "🎊 Success!", that the report is complete, and asks whether to validate the items found. Zero items, an agent that did not report, or files left unchecked never say "Success" or "complete": the message says what was not reviewed and points to Coverage, and it never says the code is clean.
 
+Each finding in the report says where its file lives: `in branch diff` (a file that is part of the branch's changes) or `untracked, not committed` (a new file that git does not track yet, such as a saved login in `e2e/.auth/user.json`). It shows in the finding's row and as the `origin` field of that finding in `report.json`. The label comes from the diff collector's file status, never from a reviewer, it is left out when the file was not collected (for example a leftover reference in a file you did not change), and it does not change a finding's severity.
+
 ### The local ignore rule
 
 On every run, if git does not already ignore `.swag-scan/`, Swag Scan appends `.swag-scan/` to the clone's `.git/info/exclude` (found with `git rev-parse --git-path info/exclude`, so worktrees work) and logs one line saying so. That file is local to your clone and never committed. Nothing is added when `.gitignore`, a global ignore file or the exclude file already covers the folder, and a failure to write it never stops a scan.
@@ -160,7 +163,8 @@ Which diff is reviewed:
 
 A regression safety net. It looks for removed guards, dropped awaits, changed contracts, and broken callers, then reads your ticket, including anything labeled Acceptance Criteria, as context for what the change is meant to do and why it may be wrong.
 
-- **Rules:** `REMOVED_GUARD`, `REMOVED_AWAIT`, `REMOVED_ERROR_HANDLING`, `REMOVED_CLEANUP`, `MISSING_RELEASE`, `REMOVED_EARLY_EXIT`, `BEHAVIOR_CHANGE_PAIR`, `SIGNATURE_CHANGED`, `REMOVED_TEST_ASSERTION`, `TEST_DISABLED`.
+- **Rules:** `REMOVED_GUARD`, `REMOVED_AWAIT`, `REMOVED_ERROR_HANDLING`, `REMOVED_CLEANUP`, `MISSING_RELEASE`, `REMOVED_EARLY_EXIT`, `BEHAVIOR_CHANGE_PAIR`, `SIGNATURE_CHANGED`, `DELETED_FILE_REFERENCE`, `REMOVED_TEST_ASSERTION`, `TEST_DISABLED`.
+- **Deleted files:** `DELETED_FILE_REFERENCE` looks for what a deleted or moved-away source or config file leaves behind. For each one it searches the rest of the tree (tracked and untracked files) for the file's path and its base name, and reports each hit as a lead with file, line and text. Hits in files that were also deleted are ignored, a generic base name (`index`, `main`, `utils`, `types`, and the others in `deletedFiles.genericNames`) counts only as a path-like reference, and a file moved to another folder under the same name is searched by its old path only. At most `deletedFiles.maxLeadsPerFile` (10) leads are kept per file, and the lead says how many were left out. Indirect references (config keys, dynamic imports) are not found. Each file with references gets one packet with `kind: "deleted-file-references"`, and the coverage line says how many deleted files were checked.
 - **Packets:** scripts rank findings by risk and bundle them with surrounding code and callers. Large diffs hit a size gate. Under `swag-scan run` (which never asks questions) the gate reviews the riskiest changes first and the summary says how many parts were skipped. When Bug Hunter runs on its own, it asks whether to review everything or only the riskiest changes.
 - **Languages:** TypeScript, JavaScript, Python, C#, Swift. For Swift, a guard is `guard let`, `if let`, `?.`, `??`, `== nil` or `!= nil`; `do` and `catch` count as error handling; `defer`, `removeObserver`, `invalidate()` and `deinit` count as cleanup; `..<` changed to `...` is reported as a one-token behavior change; XCTest (`XCTAssert*`, `XCTSkip*`) and Swift Testing (`#expect`, `#require`, `.disabled`) are read in test files; only `public` and `open` declarations count as exports. It also reads [`references/swift.md`](../skills/bug-hunter/references/swift.md).
 - **Reports:** under Swag Scan, in `.swag-scan/reports/<commit>/` (ignored for you, see [The local ignore rule](#the-local-ignore-rule)). When Bug Hunter runs on its own, in `.bug-hunter/reports`; keep that folder out of git with `.git/info/exclude` (or `.gitignore`).
@@ -173,6 +177,8 @@ A regression safety net. It looks for removed guards, dropped awaits, changed co
 | `ticketContext` | Ticket used as context for the intent of the change. `--ticket <id-or-path>` overrides; see [Ticket files](#ticket-files) | `null` |
 | `repositoryContext` | Nearby docs for local patterns and invariants | `null` |
 | `rules.disabled` / `rules.severityOverrides` | Tune noisy rules | none |
+| `deletedFiles.extensions` / `.ignoreFiles` / `.ignoreReferencesIn` | Which deleted files are checked, which are skipped (lock files, type declarations, build output), and which files never count as a reference (lock files, snapshots, source maps) | source and config extensions |
+| `deletedFiles.genericNames` / `.maxLeadsPerFile` | Base names that only count as path-like references, and the most leads kept per deleted file | `index`, `main`, `utils`, `types` and others / `10` |
 | `models.<agent>.basic` / `.advanced` | See [Model roles](#model-roles) | |
 | `report.outputDir` | Where reports are written when Bug Hunter runs on its own | `.bug-hunter/reports` |
 
@@ -269,6 +275,7 @@ New in 0.7.0, supply chain, secrets, access control and error handling. `SUP` ru
 | `SEC-602` | A literal secret value in a committed `.env` file (`.env.example` and similar templates are ignored) | High Risk |
 | `SEC-603` | A literal credential or bearer token in an MCP config file such as `.mcp.json` | High Risk |
 | `SEC-604` | A literal value for a secret-looking name in an `.xcconfig` file (`$(VAR)` references are fine), or in a `.plist` (lower confidence). `GoogleService-Info.plist` is skipped: Firebase client keys ship in every build | High Risk (plist: lower confidence) |
+| `SEC-605` | A JWT (three base64url parts starting with `eyJ`) or a five-part encrypted token written into any scanned file, JSON included, committed or not. The value is redacted in the report. Test, fixture and example paths and obvious placeholders (such as `xxxx`) are lower confidence | High Risk (lower confidence in test, fixture and example paths) |
 | `ACC-601` | A new Express, Fastify, NestJS, FastAPI, Flask or Django REST route with no authentication marker nearby (TypeScript, JavaScript, Python) | Suspicious, lower confidence |
 | `ERR-601` | `.catch(() => {})`, a `catch` that is empty or only logs, bare `except:`, `except Exception` that carries on without logging | Suspicious, lower confidence |
 | `ERR-602` | An auth handler that lets the request through when its check fails (`next()`, `return true`, `call_next` in a `catch` or `except`) | Suspicious, lower confidence |

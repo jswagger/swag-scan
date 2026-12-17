@@ -10,6 +10,13 @@ export const DEFAULT_CONFIG = Object.freeze({
   diff: { baseRef: 'auto', untrackedMaxBytes: 100000, maxDiffBytes: 102400 },
   scan: { exclude: [], testFiles: { patterns: [] }, contextLines: 15 },
   rules: { disabled: [], severityOverrides: {} },
+  deletedFiles: {
+    extensions: ['js', 'jsx', 'mjs', 'cjs', 'ts', 'tsx', 'mts', 'cts', 'py', 'cs', 'swift', 'json', 'yaml', 'yml', 'toml', 'xml'],
+    ignoreFiles: ['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', '*.d.ts', '*.snap', '*.tsbuildinfo', '*.min.*', '*.generated.*', '**/bin/**', '**/obj/**', '**/node_modules/**', '**/Pods/**', '**/.build/**', '**/DerivedData/**'],
+    ignoreReferencesIn: ['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', '*.snap', '*.map', '*.min.*', '*.tsbuildinfo', 'CHANGELOG.md', '**/node_modules/**'],
+    genericNames: ['index', 'main', 'utils', 'types', 'helpers', 'constants', '__init__'],
+    maxLeadsPerFile: 10,
+  },
   autoFix: false,
   repositoryContext: null,
   ticketContext: null,
@@ -42,6 +49,11 @@ export function normalizeConfig(userConfig = {}) {
   requireType(Number.isInteger(config.scan.contextLines) && config.scan.contextLines >= 0,
     '"scan.contextLines" must be a non-negative integer');
   requireType(Array.isArray(config.rules.disabled), '"rules.disabled" must be an array');
+  requireType(Number.isInteger(config.deletedFiles.maxLeadsPerFile) && config.deletedFiles.maxLeadsPerFile > 0,
+    '"deletedFiles.maxLeadsPerFile" must be a positive integer');
+  for (const key of ['extensions', 'ignoreFiles', 'ignoreReferencesIn', 'genericNames']) {
+    requireType(Array.isArray(config.deletedFiles[key]), `"deletedFiles.${key}" must be an array`);
+  }
 
   const repo = config.repositoryContext;
   if (repo !== null) {

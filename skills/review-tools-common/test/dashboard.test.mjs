@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { DATA_FILE, DASHBOARD_FILE, PAGE_TEMPLATE, buildState, cleanStaleTemps, renderPage, watchDashboard, writeDashboard } from '../dashboard.mjs';
 import { emit } from '../events.mjs';
@@ -263,4 +265,37 @@ test('SS-130: an agent with triggers but 0 leads is ready to review, and its lin
   assert.match(agent(state, 'analyst').line, /Also 2 always-review triggers to review\./);
   assert.equal(agent(state, 'inspector').state, 'done');
   assert.doesNotMatch(agent(state, 'inspector').line, /always-review/);
+});
+
+test('dashboard --detach starts the watcher in its own process and returns at once (SS-142)', async (context) => {
+  const repo = mkdtempSync(join(tmpdir(), 'swag-detach-'));
+  execFileSync('git', ['init', '-q'], { cwd: repo });
+  let pid;
+  context.after(() => {
+    rmSync(repo, { recursive: true, force: true });
+    try { if (pid) process.kill(pid); } catch { /* it may already have stopped */ }
+  });
+  const cli = fileURLToPath(new URL('../swag-scan.mjs', import.meta.url));
+  const started = Date.now();
+  const result = spawnSync(process.execPath, [cli, 'dashboard', '--detach', '--repo', repo, '--json'], { encoding: 'utf8', timeout: 20000 });
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(Date.now() - started < 15000, 'the command returned instead of waiting for the watcher');
+  const { page, pid: childPid } = JSON.parse(result.stdout);
+  pid = childPid;
+  assert.ok(Number.isInteger(pid) && pid > 0);
+  assert.match(page, /\.swag-scan[\\/]dashboard\.html$/);
+
+  // The watcher is a separate process that outlived the command: it writes the page, and is still running afterwards.
+  for (let attempt = 0; attempt < 50 && !existsSync(page); attempt += 1) await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+  assert.ok(existsSync(page), 'the watcher wrote the live view page');
+  assert.doesNotThrow(() => process.kill(pid, 0), 'the watcher is still running after the command returned');
+});
+
+test('dashboard --detach says plainly when it is not in a git repository', (context) => {
+  const directory = mkdtempSync(join(tmpdir(), 'swag-detach-none-'));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  const cli = fileURLToPath(new URL('../swag-scan.mjs', import.meta.url));
+  const result = spawnSync(process.execPath, [cli, 'dashboard', '--detach', '--repo', directory], { encoding: 'utf8', timeout: 20000, env: { ...process.env, GIT_CEILING_DIRECTORIES: tmpdir() } });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /is not a git repository/);
 });

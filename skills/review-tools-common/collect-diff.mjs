@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { basename, resolve } from 'node:path';
 import { BASE_CANDIDATES, listBranches, missingBranchMessage, noBaseWarning } from './branches.mjs';
 import { renderCoverageLine, summarizeCoverage } from './coverage.mjs';
+import { parseRemovedFiles } from './removed-files.mjs';
 import { createFileFilters } from './file-filters.mjs';
 
 const args = process.argv.slice(2);
@@ -284,6 +285,8 @@ try {
   ]).trim().split(' ');
   const diffText = runGit(['diff', '--no-ext-diff', '--unified=0', comparisonBase, '--']);
   const diffFiles = parseDiff(diffText);
+  // Every file the branch deleted or moved away, before any exclusion: Bug Hunter looks for leftover references to them.
+  const removedFiles = parseRemovedFiles(runGit(['diff', '--name-status', '-z', '-M', '--no-ext-diff', comparisonBase, '--']));
   const files = diffFiles.filter((file) => !isExcluded(file.path));
   const untracked = collectUntracked(trackedJsTsStems);
   const changedPaths = new Set(files.map((file) => file.path));
@@ -341,6 +344,7 @@ try {
     suggestion,
     coverage: { ...coverage, line: renderCoverageLine(coverage) },
     files: scannedFiles,
+    removedFiles,
     skipped: untracked.skipped,
     note: usedFallbackBase
       ? 'No base branch (origin/HEAD, develop, test, main, master) was found, so diff collection fell back to the working-tree comparison against HEAD and untracked non-ignored text files.'

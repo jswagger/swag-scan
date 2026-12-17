@@ -28,13 +28,15 @@ The scripts call `git` with an argument list, not through a shell. Nothing here 
 | `git merge-base <ref> HEAD` | Find where your branch grew from the base |
 | `git diff --no-ext-diff --unified=0 <base> --` | Read only the lines you changed |
 | `git diff --name-only -z <base> --` | Count changed files |
+| `git diff --name-status -z -M --no-ext-diff <base> --` | List files the branch deleted or moved away, so Bug Hunter can look for references to them |
 | `git diff --quiet HEAD` | Decide whether a stored review can be reused (not with uncommitted changes) |
 | `git diff --no-color --no-ext-diff HEAD -- <files>` | Show the edits auto-fix made in the report, only for files the Inspector says it edited |
 | `git ls-files --others --exclude-standard -z` | Include untracked, non-ignored text files |
 | `git ls-files -z` | Match changed files against tracked ones |
-| `git grep -n -w -F --untracked -e <symbol> -- <paths>` | Find callers of a changed function |
+| `git grep -n -w -F --untracked -e <symbol> -- <paths>` | Find callers of a changed function, and (with `.` as the path) files that still name a file the branch deleted or moved away |
 | `swag-scan <command>` | The plugin's one command. Reviewers hand in findings with `swag-scan save-findings`, so they no longer run the plugin's scripts one by one |
 | `node <script>.mjs` | The plugin runs its own scripts, nothing else |
+| `node swag-scan.mjs dashboard --watch` (started by `swag-scan dashboard --detach`) | Keeps the live view page current. It reads only the local event log, makes no network call, and stops by itself when the scan ends (or after 30 minutes with nothing to show) |
 | `open` / `xdg-open` / `cmd /c start` on `.swag-scan/dashboard.html` | Open the live view. In Claude Code this happens when `liveDashboard` is on in the config (the default); from the command line, only with `--open`. |
 
 ## What it reads
