@@ -272,6 +272,7 @@ New in 0.7.0, supply chain, secrets, access control and error handling. `SUP` ru
 | `SEC-602` | A literal secret value in a committed `.env` file (`.env.example` and similar templates are ignored) | High Risk |
 | `SEC-603` | A literal credential or bearer token in an MCP config file such as `.mcp.json` | High Risk |
 | `SEC-604` | A literal value for a secret-looking name in an `.xcconfig` file (`$(VAR)` references are fine), or in a `.plist` (lower confidence). `GoogleService-Info.plist` is skipped: Firebase client keys ship in every build | High Risk (plist: lower confidence) |
+| `SEC-605` | A JWT (three base64url parts starting with `eyJ`) or a five-part encrypted token written into any scanned file, JSON included, committed or not. The value is redacted in the report. Test, fixture and example paths and obvious placeholders (such as `xxxx`) are lower confidence | High Risk (lower confidence in test, fixture and example paths) |
 | `ACC-601` | A new Express, Fastify, NestJS, FastAPI, Flask or Django REST route with no authentication marker nearby (TypeScript, JavaScript, Python) | Suspicious, lower confidence |
 | `ERR-601` | `.catch(() => {})`, a `catch` that is empty or only logs, bare `except:`, `except Exception` that carries on without logging | Suspicious, lower confidence |
 | `ERR-602` | An auth handler that lets the request through when its check fails (`next()`, `return true`, `call_next` in a `catch` or `except`) | Suspicious, lower confidence |

@@ -599,6 +599,7 @@ const extraRuleFamilies = [
   { id: 'SEC-602', family: 'Secrets' },
   { id: 'SEC-603', family: 'Secrets' },
   { id: 'SEC-604', family: 'Secrets' },
+  { id: 'SEC-605', family: 'Secrets' },
   { id: 'ACC-601', family: 'Authorization', languages: ['python', 'typescript', 'javascript'] },
   { id: 'ERR-601', family: 'Error handling and logging', languages: ['python', 'typescript', 'javascript'] },
   { id: 'ERR-602', family: 'Authorization', languages: ['python', 'typescript', 'javascript'] },

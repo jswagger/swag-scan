@@ -79,3 +79,46 @@ test('SEC-603 flags literal credentials in MCP configuration but not references'
   for (const lines of harmless) assert.equal(flagged(context, 'SEC-603', '.mcp.json', lines), false, lines.join(' '));
 });
 
+
+// SS-142, SEC-605: JWT-shaped and five-part encrypted tokens in any file. Tokens are built at run time like the keys above.
+const part = (text) => Buffer.from(text).toString('base64url');
+const jwt = `${part('{"alg":"RS256","typ":"JWT"}')}.${part('{"sub":"1234567890","name":"Test User"}')}.${'aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3zA5bC7dE9f'}`;
+const encrypted = `${part('{"alg":"dir","enc":"A256GCM"}')}..${'aB3dE5fG7hJ9kL1m'}.${'nQ5rS7tU9vW1xY3zA5bC7dE9fgH1jK3'}.${'mN5pQ7rS9tU1vW3xY5zA7b'}`;
+
+test('SEC-605 flags a JWT in a JSON file, committed or untracked, and never prints the token', (context) => {
+  for (const name of ['e2e/.auth/user.json', 'config/session.json']) {
+    const report = scanFile(context, name, ['{', `  "idToken": "${jwt}",`, '  "expires": 3600', '}']);
+    const hit = report.candidates.find((candidate) => candidate.ruleId === 'SEC-605');
+    assert.ok(hit, name);
+    assert.equal(hit.line, 2);
+    assert.equal(hit.confidence, undefined, 'a real-looking token outside test paths is full confidence');
+    assert.match(hit.evidence, /\[JWT redacted\]/);
+    assert.equal(JSON.stringify(report).includes(jwt.slice(0, 30)), false, 'the token leaked into the report');
+  }
+});
+
+test('SEC-605 also flags a five-part encrypted token, and a JWT in code or a header', (context) => {
+  const report = scanFile(context, 'e2e/.auth/user.json', [`{ "token": "${encrypted}" }`]);
+  const hit = report.candidates.find((candidate) => candidate.ruleId === 'SEC-605');
+  assert.ok(hit);
+  assert.match(hit.evidence, /\[encrypted token redacted\]/);
+  assert.equal(JSON.stringify(report).includes(encrypted.slice(0, 30)), false);
+  assert.equal(flagged(context, 'SEC-605', 'src/client.ts', [`const headers = { Authorization: 'Bearer ${jwt}' };`]), true);
+});
+
+test('SEC-605 ignores placeholders, short eyJ strings and look-alikes', (context) => {
+  for (const line of ['"token": "eyJ..."', '"token": "eyJhbGciOi.xxx"', '"token": "eyJhbGci.abc.def"', `"token": "${part('{"a":1}')}"`, '"note": "eyJhbGciOiJIUzI1NiJ9"', `"id": "${jwt.split('.').slice(0, 2).join('.')}"`]) {
+    assert.equal(flagged(context, 'SEC-605', 'session.json', [line]), false, line);
+  }
+});
+
+test('SEC-605 is lower confidence in test, fixture and example paths and for obvious placeholders', (context) => {
+  for (const name of ['src/__tests__/auth.json', 'fixtures/user.json', 'docs/examples/session.json', 'app/login.test.ts']) {
+    const hit = scanFile(context, name, [`{ "token": "${jwt}" }`]).candidates.find((candidate) => candidate.ruleId === 'SEC-605');
+    assert.ok(hit, name);
+    assert.equal(hit.confidence, 'lower', name);
+  }
+  const placeholder = `${part('{"alg":"HS256","typ":"JWT"}')}.${part('{"sub":"xxxxxxxxxxxxxxxxxxxx"}')}.${'x'.repeat(40)}`;
+  const hit = scanFile(context, 'config/session.json', [`{ "token": "${placeholder}" }`]).candidates.find((candidate) => candidate.ruleId === 'SEC-605');
+  assert.equal(hit?.confidence, 'lower');
+});
