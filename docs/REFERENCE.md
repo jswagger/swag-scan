@@ -135,6 +135,8 @@ The same file can be read and changed from a shell: `swag-scan config` (show), `
 
 `swag-scan report` ends with a closing message, also stored as `closing` in `report.json`. A full run with at least one item says "🎊 Success!", that the report is complete, and asks whether to validate the items found. Zero items, an agent that did not report, or files left unchecked never say "Success" or "complete": the message says what was not reviewed and points to Coverage, and it never says the code is clean.
 
+Each finding in the report says where its file lives: `in branch diff` (a file that is part of the branch's changes) or `untracked, not committed` (a new file that git does not track yet, such as a saved login in `e2e/.auth/user.json`). It shows in the finding's row and as the `origin` field of that finding in `report.json`. The label comes from the diff collector's file status, never from a reviewer, it is left out when the file was not collected (for example a leftover reference in a file you did not change), and it does not change a finding's severity.
+
 ### The local ignore rule
 
 On every run, if git does not already ignore `.swag-scan/`, Swag Scan appends `.swag-scan/` to the clone's `.git/info/exclude` (found with `git rev-parse --git-path info/exclude`, so worktrees work) and logs one line saying so. That file is local to your clone and never committed. Nothing is added when `.gitignore`, a global ignore file or the exclude file already covers the folder, and a failure to write it never stops a scan.

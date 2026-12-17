@@ -27,12 +27,40 @@ function readJson(path) {
   return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : undefined;
 }
 
+const normalizePath = (path) => String(path).replaceAll('\\', '/').replace(/^\.\//, '');
+
+/**
+ * SS-142: where each scanned file lives, from the collector's own file status (never from a model). Each tool saved its
+ * collector output in the run folder, so this reads those files back: path -> 'added' | 'modified' | 'deleted' | 'untracked'.
+ */
+function readFileStatuses(runDir, summary) {
+  const status = {};
+  for (const tool of new Set(summary.agents.flatMap((agent) => agent.tools ?? [agent.tool]).filter(Boolean))) {
+    let diff;
+    try {
+      diff = readJson(join(runDir, `${tool}-diff.json`));
+    } catch {
+      continue; // an unreadable collector file only means no origin label
+    }
+    for (const file of diff?.files ?? []) status[normalizePath(file.path)] ??= file.status;
+  }
+  return status;
+}
+
 export function loadRun(runDir) {
   const summary = readJson(join(runDir, 'summary.json'));
   if (!summary) throw new Error(`No scan found in ${runDir}. Run "swag-scan run" first.`);
   const findings = {};
   for (const agent of summary.agents) findings[agent.id] = readJson(join(runDir, `findings-${agent.id}.json`));
-  return { summary, findings, ticket: readJson(join(runDir, 'ticket-report.json')) };
+  return { summary, findings, ticket: readJson(join(runDir, 'ticket-report.json')), fileStatus: readFileStatuses(runDir, summary) };
+}
+
+/** Where a finding's first file lives. Unknown (a file the scan did not collect) gives no label rather than a guess. */
+export function originOf(finding, fileStatus = {}) {
+  const file = finding.locations?.[0]?.file;
+  const status = file ? fileStatus[normalizePath(file)] : undefined;
+  if (!status) return undefined;
+  return status === 'untracked' ? 'untracked, not committed' : 'in branch diff';
 }
 
 /** What each agent did, in one of five honest states. */
@@ -53,7 +81,7 @@ function agentState(agent, report) {
   return { state: 'missing', text: `⚠ Did not report: ${plural(agent.leads, 'lead')} found, but no findings were saved. Treat this agent's area as not reviewed.` };
 }
 
-export function buildReport({ summary, findings, ticket }, { now = new Date(), autoFixDiff = null } = {}) {
+export function buildReport({ summary, findings, ticket, fileStatus = {} }, { now = new Date(), autoFixDiff = null } = {}) {
   const agents = summary.agents.map((agent) => {
     const state = agentState(agent, findings[agent.id]);
     // An agent with several tools applied the rules of each one, counted against the files that tool read: the first tool's
@@ -70,7 +98,12 @@ export function buildReport({ summary, findings, ticket }, { now = new Date(), a
     };
   });
   const order = summary.agents.map((agent) => agent.id);
-  const all = summary.agents.flatMap((agent) => (findings[agent.id]?.findings ?? []).map((finding) => ({ ...finding, agent: agent.id, agentName: agent.name })));
+  // The origin label is display only: it never changes a finding's severity, and a value a model might add is dropped.
+  const all = summary.agents.flatMap((agent) => (findings[agent.id]?.findings ?? []).map((entry) => {
+    const { origin: _fromModel, ...finding } = entry;
+    const origin = originOf(finding, fileStatus);
+    return { ...finding, ...(origin ? { origin } : {}), agent: agent.id, agentName: agent.name };
+  }));
   const byOrder = (a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity) || order.indexOf(a.agent) - order.indexOf(b.agent) || a.id.localeCompare(b.id, undefined, { numeric: true });
   const decisions = all.filter((f) => f.disposition === 'needs-decision').sort(byOrder);
   const fixed = all.filter((f) => f.disposition === 'auto-fixed').sort(byOrder);
@@ -160,7 +193,7 @@ function location(finding) {
 }
 
 function itemCell(finding) {
-  return cell([`**${finding.title}**`, location(finding), finding.rule ? `\`${finding.rule}\`` : ''].filter(Boolean).join(' · '));
+  return cell([`**${finding.title}**`, location(finding), finding.rule ? `\`${finding.rule}\`` : '', finding.origin ?? ''].filter(Boolean).join(' · '));
 }
 
 function table(findings) {
@@ -189,7 +222,7 @@ export function diffOfEditedFiles(repo, files) {
 function detail(finding) {
   const lines = [`### ${finding.id} ${SEVERITIES[finding.severity].icon} ${finding.title}`, ''];
   if (finding.voiceLine) lines.push(`> **${finding.agentName}:** ${finding.voiceLine}`, '');
-  const facts = [location(finding), finding.rule ? `\`${finding.rule}\`` : '', finding.confidence ? `confidence ${finding.confidence}` : ''].filter(Boolean);
+  const facts = [location(finding), finding.rule ? `\`${finding.rule}\`` : '', finding.origin ?? '', finding.confidence ? `confidence ${finding.confidence}` : ''].filter(Boolean);
   if (facts.length) lines.push(facts.join(' · '), '');
   if (finding.flaggedText) lines.push(fenced(finding.flaggedText), '');
   if (finding.evidence) lines.push(`**Evidence:** ${finding.evidence}`, '');

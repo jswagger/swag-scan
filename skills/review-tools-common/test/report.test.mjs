@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { buildFindingsReport } from '../findings.mjs';
-import { buildReport, diffOfEditedFiles, renderMarkdown } from '../report.mjs';
+import { buildReport, diffOfEditedFiles, loadRun, renderMarkdown } from '../report.mjs';
 import { reportScan, runScan } from '../swag-scan.mjs';
 import { saveFindings } from '../save-findings.mjs';
 
@@ -477,4 +477,47 @@ test('swag-scan report prints the closing message as its last lines, keeps it ou
   assert(json.closing.length > 0);
   assert(text.stdout.endsWith(`\n\n${json.closing}\n`), 'the closing message is the last thing printed');
   assert.equal(readFileSync(join(repo, '.swag-scan', 'run', 'report.md'), 'utf8').includes(json.closing), false);
+});
+
+test('each finding says where its file lives, from the collector status, in the row and in report.json (SS-142)', () => {
+  const report = buildReport({
+    summary: summary([agent(0), agent(1), agent(2)]),
+    findings: {
+      analyst: saved('analyst', { findings: [finding({ severity: 'design', title: 'Retry changed', verify: 'Check callers.', file: 'src/retry.js', line: 2, rule: undefined })] }),
+      inspector: saved('inspector', { findings: [finding({ severity: 'minor', title: 'Old helper', file: 'src/untouched.js', line: 9, rule: 'SWEEP-9' })] }),
+      'security-guard': saved('security-guard', { findings: [finding({ title: 'Token saved to a file', file: 'e2e\\.auth\\user.json', line: 3, rule: 'SEC-605' })] }),
+    },
+    fileStatus: { 'src/retry.js': 'modified', 'e2e/.auth/user.json': 'untracked' },
+  }, { now: NOW });
+  const markdown = renderMarkdown(report);
+  const byId = Object.fromEntries(report.decisions.map((entry) => [entry.id, entry]));
+  assert.equal(byId['SG-1'].origin, 'untracked, not committed', 'a Windows-style path still matches');
+  assert.equal(byId['AN-1'].origin, 'in branch diff');
+  assert.equal('origin' in byId['IN-1'], false, 'a file the scan did not collect gets no label instead of a guess');
+  assert.match(markdown, /\| SG-1 \| 🔴 Critical \| \*\*Token saved to a file\*\* · `e2e\\\.auth\\user\.json:3` · `SEC-605` · untracked, not committed \|/);
+  assert.match(markdown, /\| AN-1 \|[^\n]*`src\/retry\.js:2` · in branch diff \|/);
+  assert.match(markdown, /`e2e\\.auth\\user\.json:3` · `SEC-605` · untracked, not committed/, 'also in the detail section');
+  assert.deepEqual(report.decisions.map((entry) => entry.id), ['SG-1', 'AN-1', 'IN-1'], 'the label never changes the order or severity');
+  assert.equal(byId['SG-1'].severity, 'critical');
+});
+
+test('an origin a model puts in its findings is ignored, and a report with no file status adds no label', () => {
+  const withClaim = saved('security-guard', { findings: [finding()] });
+  withClaim.findings[0].origin = 'untracked, not committed';
+  const report = buildReport({ summary: summary([agent(2)]), findings: { 'security-guard': withClaim }, fileStatus: { 'app.js': 'modified' } }, { now: NOW });
+  assert.equal(report.decisions[0].origin, 'in branch diff');
+  const none = buildReport({ summary: summary([agent(2)]), findings: { 'security-guard': withClaim } }, { now: NOW });
+  assert.equal('origin' in none.decisions[0], false);
+  assert.doesNotMatch(renderMarkdown(none), /in branch diff|untracked, not committed/);
+});
+
+test('loadRun reads each tool\'s collector file to learn which files are untracked', (context) => {
+  const runDir = mkdtempSync(join(tmpdir(), 'swag-run-'));
+  context.after(() => rmSync(runDir, { recursive: true, force: true }));
+  writeFileSync(join(runDir, 'summary.json'), JSON.stringify(summary([agent(0), agent(2)])));
+  writeFileSync(join(runDir, 'bug-hunter-diff.json'), JSON.stringify({ files: [{ path: 'src/a.js', status: 'modified', changes: [] }, { path: 'gone.js', status: 'deleted', changes: [] }] }));
+  writeFileSync(join(runDir, 'security-auditor-diff.json'), JSON.stringify({ files: [{ path: './e2e/.auth/user.json', status: 'untracked', changes: [] }] }));
+  writeFileSync(join(runDir, 'code-sweeper-diff.json'), '{ not json');
+  const { fileStatus } = loadRun(runDir);
+  assert.deepEqual(fileStatus, { 'src/a.js': 'modified', 'gone.js': 'deleted', 'e2e/.auth/user.json': 'untracked' });
 });
