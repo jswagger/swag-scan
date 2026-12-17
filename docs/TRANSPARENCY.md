@@ -12,6 +12,16 @@ Swag Scan is meant to be read before it is trusted. This page lists every comman
 | Does my code leave my machine? | **The scripts send nothing anywhere.** The three reviewers are Claude Code subagents, so the changed lines and nearby code they read are seen by the model your Claude Code session already uses, under your own Claude Code account and data settings. |
 | Does it change my repository? | The `/swag-scan:run` command writes only inside `.swag-scan/`, with one exception: when git does not already ignore that folder, the first run adds the line `.swag-scan/` to your clone's own `.git/info/exclude` (local only, never committed) and says so. `/swag-scan:config` writes only `~/.swag-scan/settings.json`. `swag-scan doctor` writes nothing. Only the **Inspector** can edit source files, and only when auto-fix is on. The scan step changes no tracked or working-tree files. With auto-fix on, the Inspector may edit files afterwards, and the report says auto-fix was on, lists every file it edited and shows the diff. |
 
+## Privacy
+
+Swag Scan's own scripts collect nothing and send nothing. They make no network call, have no telemetry and need no account, and the plugin declares no network hosts (`"network": { "hosts": [] }` in `.claude-plugin/plugin.json`).
+
+- **What stays on your machine.** Scan results, reports, stored reviews and the live view go into `.swag-scan/` in the repository you scanned. Your settings go into `~/.swag-scan/settings.json`. Nothing else is saved. Delete those folders to remove everything Swag Scan stored.
+- **What the model sees.** The three reviewers are Claude Code subagents. The changed lines and the code around them are read by the model your Claude Code session already uses, under your own Claude Code account and its data settings. Swag Scan adds no other recipient.
+- **What the live view does.** When `liveDashboard` is on (the default), a scan opens one local page, `.swag-scan/dashboard.html`, in your browser. It never loads anything from the network. Turn it off with `swag-scan config set liveDashboard false`.
+- **Hooks.** Two async hooks (`hooks/events.mjs`) run only while a Swag Scan run is active. They write short progress lines to `.swag-scan/run/events.jsonl`, and exit at once otherwise. `SWAG_SCAN_EVENTS=off` turns them off.
+- **Questions or problems.** Open an issue at https://github.com/jswagger/swag-scan/issues.
+
 ## Commands the scripts run
 
 The scripts call `git` with an argument list, not through a shell. Nothing here commits, checks out, fetches, pushes or otherwise changes your repository.

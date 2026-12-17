@@ -1,12 +1,15 @@
 {
   "name": "swag-scan",
   "displayName": "Swag Scan (beta)",
-  "version": "0.15.0",
+  "version": "0.15.1",
   "description": "Beta. Pre-PR review of your branch by three focused reviewers (Analyst, Inspector, Security Guard) for Claude Code, with Bug Hunter, Code Sweeper, Test Tailor and Security Auditor skills underneath.",
   "author": {
     "name": "Jeremy Swagger"
   },
   "homepage": "https://github.com/jswagger/swag-scan",
+  "documentationUrl": "https://github.com/jswagger/swag-scan#readme",
+  "supportUrl": "https://github.com/jswagger/swag-scan/issues",
+  "privacyPolicyUrl": "https://github.com/jswagger/swag-scan/blob/main/docs/TRANSPARENCY.md#privacy",
   "repository": "https://github.com/jswagger/swag-scan",
   "license": "MIT",
   "icon": "./.claude-plugin/icon.png",
@@ -20,5 +23,8 @@
   ],
   "skills": [
     "./claude-code/skills/"
-  ]
+  ],
+  "network": {
+    "hosts": []
+  }
 }
