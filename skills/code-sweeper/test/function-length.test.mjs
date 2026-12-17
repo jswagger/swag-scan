@@ -81,3 +81,26 @@ test('does not treat anonymous callbacks or short property values as named arrow
   assert.deepEqual(scan(callback), []);
   assert.deepEqual(scan(values), []);
 });
+
+test('a long function says how many of its lines this diff added and whether the function is new', () => {
+  const lines = ['function build() {', ...body(6), '}'];
+  assert.deepEqual(
+    scan(lines).map(({ addedLines, totalLines, isNew }) => ({ addedLines, totalLines, isNew })),
+    [{ addedLines: 8, totalLines: 8, isNew: true }],
+  );
+});
+
+test('an existing long function reports only the lines added inside it, and is not new', () => {
+  const lines = ['function build() {', ...body(30), '}', 'const other = 1;'];
+  const added = new Set([5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 33]);
+  const found = findLongJsFunctions(lines, added, 5, 20);
+  assert.deepEqual(found.map(({ addedLines, totalLines, isNew }) => ({ addedLines, totalLines, isNew })), [
+    { addedLines: 25, totalLines: 32, isNew: false },
+  ], 'line 33 is outside the function, so it is not counted');
+});
+
+test('the added-line count does not change which functions are reported', () => {
+  const lines = ['function build() {', ...body(30), '}'];
+  assert.equal(findLongJsFunctions(lines, new Set([5, 6, 7]), 5, 20).length, 0, 'three added lines is still under the threshold');
+  assert.equal(findLongJsFunctions(lines, new Set([1]), 5, 20).length, 1, 'a new first line is still always reported');
+});

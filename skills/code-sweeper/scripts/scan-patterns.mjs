@@ -190,6 +190,14 @@ function fileGrewEnough(file, totalLines, growth, limit) {
   return file.status === 'added' || totalLines - growth <= limit || growth >= (thresholds.minFileGrowthLines ?? 50);
 }
 
+/** What a size lead says about how much of the function this branch wrote, as words and as fields the Inspector can quote. */
+function sizeOrigin({ addedLines, totalLines, isNew }) {
+  return {
+    text: `this branch added ${addedLines} of its ${totalLines} lines (${isNew ? 'the function is new' : 'the function already existed'})`,
+    fields: { functionLines: totalLines, addedFunctionLines: addedLines, functionIsNew: isNew },
+  };
+}
+
 function addJsFunctionCandidates(file) {
   const addedLines = new Set((file.changes ?? [])
     .filter((change) => change.side === 'added')
@@ -201,8 +209,9 @@ function addJsFunctionCandidates(file) {
       severity: 'dusty',
       path: file.path,
       line: fn.line,
-      description: `JS/TS function ${fn.name} has ${fn.bodyLines} nonblank body lines; consider splitting focused responsibilities`,
+      description: `JS/TS function ${fn.name} has ${fn.bodyLines} nonblank body lines; ${sizeOrigin(fn).text}; consider splitting focused responsibilities`,
       evidence: fn.signature.slice(0, 240),
+      ...sizeOrigin(fn).fields,
     });
   }
 }
@@ -243,13 +252,22 @@ function addPythonFunctionCandidates(file) {
     // Same rule as SWEEP-112: a function that already existed is reported only when much of it changed.
     const changedFunction = addedLines.has(index + 1) || addedInside >= (thresholds.minFunctionChangeLines ?? 20);
     if (changedFunction && bodyLines.length > (thresholds.maxFunctionLines ?? 50)) {
+      // For the lead's wording only: the function's span ends at its last nonblank line, not at the blank lines after it.
+      let lastIndex = endIndex - 1;
+      while (lastIndex > index && !sourceLines[lastIndex].trim()) lastIndex -= 1;
+      const origin = sizeOrigin({
+        addedLines: [...addedLines].filter((line) => line >= index + 1 && line <= lastIndex + 1).length,
+        totalLines: lastIndex - index + 1,
+        isNew: addedLines.has(index + 1),
+      });
       addCandidate({
         ruleId: 'SWEEP-106',
         severity: 'dusty',
         path: file.path,
         line: index + 1,
-        description: `Python function has ${bodyLines.length} nonblank body lines; consider splitting focused responsibilities`,
+        description: `Python function has ${bodyLines.length} nonblank body lines; ${origin.text}; consider splitting focused responsibilities`,
         evidence: sourceLines[index].trim().slice(0, 240),
+        ...origin.fields,
       });
     }
   }
@@ -329,9 +347,10 @@ function addSwiftFunctionCandidates(file) {
       path: file.path,
       line: fn.line,
       description: fn.name === 'body'
-        ? `SwiftUI body has ${fn.bodyLines} nonblank lines; consider extracting focused subviews`
-        : `Swift function ${fn.name} has ${fn.bodyLines} nonblank body lines; consider splitting focused responsibilities`,
+        ? `SwiftUI body has ${fn.bodyLines} nonblank lines; ${sizeOrigin(fn).text}; consider extracting focused subviews`
+        : `Swift function ${fn.name} has ${fn.bodyLines} nonblank body lines; ${sizeOrigin(fn).text}; consider splitting focused responsibilities`,
       evidence: fn.signature.slice(0, 240),
+      ...sizeOrigin(fn).fields,
     });
   }
 }

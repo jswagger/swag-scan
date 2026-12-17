@@ -366,6 +366,11 @@ test('SWEEP-112 flags a changed JS function over maxFunctionLines but not one ex
   const flagged = report.candidates.filter((candidate) => candidate.ruleId === 'SWEEP-112');
   assert.deepEqual(flagged.map(({ line, severity }) => ({ line, severity })), [{ line: 1, severity: 'dusty' }]);
   assert.match(flagged[0].description, /tooLong has 51 nonblank body lines/);
+  assert.match(flagged[0].description, /this branch added 53 of its 53 lines \(the function is new\)/);
+  assert.deepEqual(
+    { functionLines: flagged[0].functionLines, addedFunctionLines: flagged[0].addedFunctionLines, functionIsNew: flagged[0].functionIsNew },
+    { functionLines: 53, addedFunctionLines: 53, functionIsNew: true },
+  );
 });
 
 test('a small edit inside a long existing function is not flagged, a new or heavily changed one is (SWEEP-106)', (context) => {
@@ -378,6 +383,9 @@ test('a small edit inside a long existing function is not flagged, a new or heav
   const added = (from, to) => Array.from({ length: to - from + 1 }, (_, index) => ({ side: 'added', line: from + index, text: lines[from + index - 1] }));
   assert.deepEqual(ruleIds(added(5, 7)), [], 'three lines changed in an old 60-line function');
   assert(ruleIds(added(5, 30)).includes('SWEEP-106'), '26 lines changed');
+  const lead = scan([{ path, changes: added(5, 30) }]).candidates.find((candidate) => candidate.ruleId === 'SWEEP-106');
+  assert.match(lead.description, /this branch added 26 of its 61 lines \(the function already existed\)/);
+  assert.equal(lead.functionIsNew, false);
 });
 
 test('SWEEP-107 ignores import and export renames, and marks any as only a type argument as lower priority', () => {
