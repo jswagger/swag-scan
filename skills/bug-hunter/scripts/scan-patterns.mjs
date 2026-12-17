@@ -10,6 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { renderCoverageLine, summarizeCoverage } from '../../review-tools-common/coverage.mjs';
 import { createFileFilters } from '../../review-tools-common/file-filters.mjs';
 import { isMain, languageForPath, loadConfig, parseArgs, readJsonInput, runCli } from './lib/common.mjs';
+import { DELETED_FILE_RULE, findDeletedFileReferences } from './lib/deleted-references.mjs';
 import { groupHunks, isTrivialHunk } from './lib/hunks.mjs';
 import { analyzeFileChanges, analyzeHunk } from './lib/rules-regression.mjs';
 
@@ -89,12 +90,13 @@ function dedupe(findings) {
   });
 }
 
-function coverageFor(files) {
-  const summary = summarizeCoverage(files);
-  return { checked: summary.checked, unchecked: summary.unchecked, nonCodeFiles: summary.nonCodeFiles, line: renderCoverageLine(summary) };
+function coverageFor(files, deletedFiles) {
+  const summary = { ...summarizeCoverage(files), deletedFiles };
+  return { checked: summary.checked, unchecked: summary.unchecked, nonCodeFiles: summary.nonCodeFiles, deletedFiles, line: renderCoverageLine(summary) };
 }
 
-export function scanCollected(collected, config) {
+/** `search` finds where a name is still used in the tree (see lib/deleted-references.mjs); tests pass a fake one. */
+export function scanCollected(collected, config, { search } = {}) {
   const { isTestFile } = createFileFilters(config.scan);
   const options = {
     isTestFile,
@@ -123,14 +125,18 @@ export function scanCollected(collected, config) {
     else if (result.behaviorChanged) sourceFilesWithLogicChanges += 1;
   }
 
-  const unique = dedupe(findings);
+  // Leads for files the branch deleted or moved away. These are kept out of dedupe(): two deleted files can be named on one line.
+  const deleted = config.rules.disabled.includes(DELETED_FILE_RULE)
+    ? { checked: 0, referenced: 0, notChecked: 0, findings: [] }
+    : findDeletedFileReferences(collected.removedFiles, config, search ? { search } : {});
+  const unique = [...dedupe(findings), ...deleted.findings];
   const byRule = {};
   for (const finding of unique) byRule[finding.rule] = (byRule[finding.rule] ?? 0) + 1;
 
   return {
     schemaVersion: SCHEMA_VERSION,
     repository_type: [...languages].sort(),
-    coverage: coverageFor(collected.files ?? []),
+    coverage: coverageFor(collected.files ?? [], { checked: deleted.checked, referenced: deleted.referenced, notChecked: deleted.notChecked }),
     comparison_base: collected.comparisonBase,
     script_findings: unique,
     summary: { ...summary, findingsByRule: byRule },

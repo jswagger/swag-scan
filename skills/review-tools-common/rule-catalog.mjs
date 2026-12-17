@@ -20,6 +20,7 @@ export const RULE_CATALOG = {
     { id: 'REMOVED_EARLY_EXIT' },
     { id: 'BEHAVIOR_CHANGE_PAIR' },
     { id: 'SIGNATURE_CHANGED' },
+    { id: 'DELETED_FILE_REFERENCE' },
   ],
   'code-sweeper': [
     { id: 'SWEEP-101' }, { id: 'SWEEP-102' }, { id: 'SWEEP-103' }, { id: 'SWEEP-104' }, { id: 'SWEEP-105' },

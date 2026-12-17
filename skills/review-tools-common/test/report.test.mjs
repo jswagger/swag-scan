@@ -294,10 +294,10 @@ test('who looked at what says how many rules each agent applied to the languages
     findings: {},
   }, { now: NOW });
   const markdown = renderMarkdown(report);
-  assert.match(markdown, /\| Analyst \|[^\n]*9 rules applied\. \|/);
+  assert.match(markdown, /\| Analyst \|[^\n]*10 rules applied\. \|/);
   assert.match(markdown, /\| Inspector \|[^\n]*No leads[^\n]*6 rules applied\. \|/);
   assert.match(markdown, /\| Security Guard \|[^\n]*3 rules applied\. \|/);
-  assert.equal(report.agents[0].rulesApplied, 9);
+  assert.equal(report.agents[0].rulesApplied, 10);
 });
 
 test('each tool of a multi-tool agent is counted against the files it read itself', () => {

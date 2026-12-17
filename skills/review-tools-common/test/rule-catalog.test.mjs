@@ -20,7 +20,9 @@ test('the Test Tailor catalog lists exactly the TT rules its scripts can report'
 test('the Bug Hunter catalog lists exactly the rules its script can report', () => {
   const source = read('../../bug-hunter/scripts/lib/rules-regression.mjs');
   const found = ids(source, /(?:\brule: |removedFinding\(hunk, line, )'([A-Z_]+)'/g);
-  assert.deepEqual(listed('bug-hunter'), found);
+  // The deleted-file check lives in its own module (it searches the tree, not one hunk).
+  const deletedFileRule = ids(read('../../bug-hunter/scripts/lib/deleted-references.mjs'), /DELETED_FILE_RULE = '([A-Z_]+)'/g);
+  assert.deepEqual(listed('bug-hunter'), [...found, ...deletedFileRule].sort());
 });
 
 test('rules are counted for the languages that were scanned', () => {
@@ -28,10 +30,10 @@ test('rules are counted for the languages that were scanned', () => {
   assert.equal(rulesApplied('code-sweeper', { checked: { Python: 1 } }), 7);
   assert.equal(rulesApplied('code-sweeper', { checked: { TypeScript: 1 } }), 9);
   assert.equal(rulesApplied('code-sweeper', { checked: { Python: 1, 'C#': 1, TypeScript: 1 } }), 10, 'a rule counts once, however many languages use it');
-  assert.equal(rulesApplied('bug-hunter', { checked: { 'C#': 1 } }), 9);
-  assert.equal(rulesApplied('bug-hunter', { checked: { JavaScript: 1 } }), 10);
+  assert.equal(rulesApplied('bug-hunter', { checked: { 'C#': 1 } }), 10);
+  assert.equal(rulesApplied('bug-hunter', { checked: { JavaScript: 1 } }), 11);
   assert.equal(rulesApplied('code-sweeper', { checked: { Swift: 1 } }), 9, 'Swift adds SWEEP-113 to 115 to the six general rules left after SWEEP-108 to 110 moved to Test Tailor');
-  assert.equal(rulesApplied('bug-hunter', { checked: { Swift: 1 } }), 9, 'MISSING_RELEASE is JS and TS only');
+  assert.equal(rulesApplied('bug-hunter', { checked: { Swift: 1 } }), 10, 'MISSING_RELEASE is JS and TS only');
   assert.equal(rulesApplied('test-tailor', { checked: { Python: 1 } }), 9);
   assert.equal(rulesApplied('test-tailor', { checked: { 'C#': 1 } }), 0, 'Test Tailor does not read C# tests yet');
   assert.equal(rulesApplied('test-tailor', { checked: { Swift: 1 } }), 0, 'Test Tailor does not read Swift tests yet');

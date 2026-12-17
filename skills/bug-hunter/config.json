@@ -60,6 +60,13 @@
 		"disabled": [],
 		"severityOverrides": {}
 	},
+	"deletedFiles": {
+		"extensions": ["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts", "py", "cs", "swift", "json", "yaml", "yml", "toml", "xml"],
+		"ignoreFiles": ["package-lock.json", "yarn.lock", "pnpm-lock.yaml", "*.d.ts", "*.snap", "*.tsbuildinfo", "*.min.*", "*.generated.*", "**/bin/**", "**/obj/**", "**/node_modules/**", "**/Pods/**", "**/.build/**", "**/DerivedData/**"],
+		"ignoreReferencesIn": ["package-lock.json", "yarn.lock", "pnpm-lock.yaml", "*.snap", "*.map", "*.min.*", "*.tsbuildinfo", "CHANGELOG.md", "**/node_modules/**"],
+		"genericNames": ["index", "main", "utils", "types", "helpers", "constants", "__init__"],
+		"maxLeadsPerFile": 10
+	},
 	"autoFix": false,
 	"repositoryContext": null,
 	"ticketContext": null,

@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createFileFilters } from '../../review-tools-common/file-filters.mjs';
 import { isMain, isNonInteractive, languageForPath, loadConfig, parseArgs, runCli } from './lib/common.mjs';
+import { DELETED_FILE_RULE } from './lib/deleted-references.mjs';
 import { groupHunks, isTrivialHunk } from './lib/hunks.mjs';
 import { parseSignature } from './lib/rules-regression.mjs';
 
@@ -129,6 +130,40 @@ function compactFinding(finding) {
   return { rule, severity, confidence, line, side, ...(symbol ? { symbol } : {}), message };
 }
 
+/**
+ * One packet per deleted (or moved-away) file that the rest of the tree still names. Its references sit in files this
+ * branch did not touch, so there is no diff to show: the packet lists each reference with its file, line and text.
+ */
+function deletedFilePackets(findings, isTestFile) {
+  const byFile = new Map();
+  for (const finding of findings.filter((entry) => entry.rule === DELETED_FILE_RULE)) {
+    byFile.set(finding.deletedFile, [...(byFile.get(finding.deletedFile) ?? []), finding]);
+  }
+  return [...byFile].map(([deletedFile, group]) => {
+    const references = group.map((finding) => ({ file: finding.file, line: finding.line, text: finding.snippet, matched: finding.matched, isTest: isTestFile(finding.file) }));
+    const production = references.filter((reference) => !reference.isTest).length;
+    return {
+      kind: 'deleted-file-references',
+      file: deletedFile,
+      status: group[0].deletedStatus,
+      ...(group[0].renamedTo ? { renamedTo: group[0].renamedTo } : {}),
+      isTest: false,
+      range: { start: 0, end: 0 },
+      diff: '',
+      truncated: false,
+      sourceUnavailable: true,
+      references,
+      omittedReferences: group[0].omittedReferences ?? 0,
+      findings: group.map(compactFinding),
+      callers: [],
+      risk: {
+        score: SEVERITY_WEIGHT.MEDIUM + (production > 0 ? 5 : 0),
+        reasons: [`${references.length} remaining ${references.length === 1 ? 'reference' : 'references'} to a ${group[0].deletedStatus === 'renamed' ? 'moved-away' : 'deleted'} file`],
+      },
+    };
+  });
+}
+
 function scoreCluster(cluster, findings, callers, isTest) {
   const reasons = [];
   let score = 0;
@@ -155,6 +190,7 @@ function scoreCluster(cluster, findings, callers, isTest) {
 export function buildPackets(collected, scanReport, callersReport, { contextLines, isTestFile, readLines, budgetBytes, unattended = false }) {
   const findingsByFile = new Map();
   for (const finding of scanReport.script_findings ?? []) {
+    if (finding.rule === DELETED_FILE_RULE) continue; // these sit in files the diff did not touch: they get their own packets below
     findingsByFile.set(finding.file, [...(findingsByFile.get(finding.file) ?? []), finding]);
   }
   const callersBySymbol = new Map((callersReport?.callers ?? []).map((entry) => [entry.symbol, entry]));
@@ -186,6 +222,7 @@ export function buildPackets(collected, scanReport, callersReport, { contextLine
     }
   }
 
+  packets.push(...deletedFilePackets(scanReport.script_findings ?? [], isTestFile));
   packets.sort((a, b) => b.risk.score - a.risk.score || a.file.localeCompare(b.file) || a.range.start - b.range.start);
   packets.forEach((packet, index) => { packet.id = `P${index + 1}`; });
 

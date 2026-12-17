@@ -371,3 +371,46 @@ test('collector warns when another base branch makes the same change much smalle
   assert.match(wrong.warnings[0], /Against develop this change touches 31 files, but against test only 1\./);
   assert.deepEqual(run('test').warnings, [], 'the right base gets no warning');
 });
+
+test('deleted and renamed-away files are listed in removedFiles, even when the diff itself cannot show them', (context) => {
+  const directory = mkdtempSync(join(tmpdir(), 'collect-diff-'));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+
+  git(directory, ['init', '-q']);
+  git(directory, ['config', 'user.name', 'Code Review Tests']);
+  git(directory, ['config', 'user.email', 'code-review-tests@example.invalid']);
+  const body = (marker) => Array.from({ length: 12 }, (_, index) => `value_${marker}_${index} = ${index}`).join('\n') + '\n';
+  mkdirSync(join(directory, 'old'));
+  mkdirSync(join(directory, 'lib'));
+  writeFileSync(join(directory, 'gone.py'), body('gone'));
+  writeFileSync(join(directory, 'proxy.json'), '{"a": 1}\n');
+  writeFileSync(join(directory, 'old', 'helpers.py'), body('helpers'));
+  writeFileSync(join(directory, 'edited.py'), body('edited'));
+  git(directory, ['add', '-A']);
+  git(directory, ['commit', '-qm', 'baseline']);
+
+  rmSync(join(directory, 'gone.py'));
+  rmSync(join(directory, 'proxy.json'));
+  git(directory, ['mv', 'old/helpers.py', 'lib/helpers.py']); // moved with no edits: the diff has no hunks for it
+  git(directory, ['mv', 'edited.py', 'renamed.py']);
+  writeFileSync(join(directory, 'renamed.py'), body('edited').replace('value_edited_3 = 3', 'value_edited_3 = 33'));
+  git(directory, ['add', '-A']);
+
+  const result = spawnSync(process.execPath, [collectorPath, '--config', bugHunterConfigPath, 'HEAD'], { cwd: directory, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  const report = JSON.parse(result.stdout);
+
+  const byPath = new Map(report.removedFiles.map((entry) => [entry.path, entry]));
+  assert.deepEqual(byPath.get('gone.py'), { path: 'gone.py', status: 'deleted' });
+  assert.deepEqual(byPath.get('proxy.json'), { path: 'proxy.json', status: 'deleted' }, 'a file the scan excludes is still listed');
+  assert.deepEqual(byPath.get('old/helpers.py'), { path: 'old/helpers.py', status: 'renamed', renamedTo: 'lib/helpers.py' });
+  assert.deepEqual(byPath.get('edited.py'), { path: 'edited.py', status: 'renamed', renamedTo: 'renamed.py' });
+
+  // How `files` treats renames (this is why removedFiles exists): a rename with edits appears only under its new path,
+  // as modified, and a rename with no edits does not appear at all.
+  const files = new Map(report.files.map((file) => [file.path, file]));
+  assert.equal(files.get('renamed.py')?.status, 'modified');
+  assert.equal(files.has('edited.py'), false);
+  assert.equal(files.has('lib/helpers.py'), false);
+  assert.equal(files.has('old/helpers.py'), false);
+});

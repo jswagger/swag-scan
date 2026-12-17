@@ -99,6 +99,8 @@ Each reviewer reads only the files it can judge. This is what each one covers to
 | GitHub workflows, `.env` files and MCP config | ❌ | ❌ | ⚠️ |
 | Secrets in any changed file | ❌ | ❌ | ✅ |
 
+**Deleted and moved files.** When your branch deletes or moves away a source or config file, the Analyst searches the rest of the project for its path and its name (`proxySetup`, `src/proxySetup.ts`) and reports each place that still mentions it, up to 10 per file. A generic name such as `index`, `main`, `utils` or `types` only counts when it looks like a path (`./index`). It does not find indirect references: a config key such as `paths.proxySetup`, or a dynamic import built from a variable. The Analyst's coverage line says how many deleted files were checked, so silence is never read as "not looked at".
+
 Swag Scan flags potential issues in your changes. It doesn't certify code as safe; findings need human judgment.
 
 - **Tests.** The Analyst flags removed assertions and disabled tests. The Inspector's Test Tailor judges whether tests earn their place in TypeScript, JavaScript and Python (`jest`, `vitest`, `mocha`, `node:test`, `pytest`, `unittest`); it does not judge C# tests yet, so those only get the Code Sweeper's checks. The Security Guard scans test files too, but marks what it finds there as lower confidence.
