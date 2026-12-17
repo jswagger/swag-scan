@@ -116,6 +116,7 @@ Swag Scan flags potential issues in your changes. It doesn't certify code as saf
 
 - **No third-party code.** No `package.json`. Every import is a Node built-in, and the tests run on Node 22 and 24 with nothing installed.
 - **No network from the scripts.** No `fetch`, no `http`, no URLs, no telemetry. The live view is one self-contained page that re-reads a local file.
+- **Two things happen on their own, and both are switchable.** The live view opens one local page in your browser when a scan starts (on by default: `liveDashboard`). Two async hooks (`hooks/events.mjs`) write short progress lines only while a Swag Scan run is active. Both are listed in [docs/TRANSPARENCY.md](docs/TRANSPARENCY.md).
 - **A short, fixed list of commands.** Read-only `git` (`diff`, `merge-base`, `rev-parse`, `ls-files`, `grep`, `for-each-ref`, `check-ignore`) run without a shell, plus the plugin's own scripts. Nothing commits, checks out, fetches or pushes.
 - **Writes stay in `.swag-scan/`, with one exception.** The first run adds `.swag-scan/` to your clone's own `.git/info/exclude` (local only, never committed) so the folder stays out of `git status`, and says so. It changes no files in your working tree. Only the Inspector can edit source, and only with auto-fix on.
 - **The reviewers are on a leash.** A default-deny hook limits what they can run in Bash to the Swag Scan scripts, read-only git and read-only file commands.
@@ -162,6 +163,11 @@ Scripts scan first (no model, no edits). The Analyst, Inspector and Security Gua
 ### If something is wrong
 
 `swag-scan doctor` checks Node (22 or 24), git, the repository, the branch to compare against, the ticket folder and whether `.swag-scan/` is ignored, and tells you the next step for anything that is not right. Errors from a run say what to do in a sentence, and a run stops before it starts if Node or git is missing.
+
+**If Claude Code's sandbox is on.** The sandbox lets commands write only inside your project and the temp folder. That does not affect `/swag-scan:run`, which writes only to `.swag-scan/` in your repository and works with no saved settings. Two things can be blocked:
+
+- **`/swag-scan:config` cannot save.** It writes `~/.swag-scan/settings.json`, outside your project. The error names the path and gives two ways out: allow writes to `~/.swag-scan` (the `sandbox.filesystem.allowWrite` setting in Claude Code), or point `SWAG_SCAN_SETTINGS` at a file inside your project.
+- **The live view page does not open.** The page is `.swag-scan/dashboard.html` in your repository, and its path is always printed, so you can open it yourself. If your sandbox blocks the command that opens a browser (`open` on macOS, `xdg-open` on Linux), allow it with Claude Code's `excludedCommands` sandbox setting (for example `"open *"`), or turn the live view off with `swag-scan config set liveDashboard false`. On a real macOS run without the sandbox the page opened normally.
 
 ### Update
 

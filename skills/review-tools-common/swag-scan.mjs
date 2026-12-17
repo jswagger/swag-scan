@@ -752,7 +752,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
       process.stdout.write(`${JSON.stringify(result)}\n`);
     } else if (command === 'dashboard' && options.detach) {
       const { page, pid } = await startDashboardDetached(options);
-      process.stdout.write(json ? `${JSON.stringify({ page, pid })}\n` : `Live view started in the background. It stops by itself when the scan ends.\n${page}\n`);
+      process.stdout.write(json ? `${JSON.stringify({ page, pid })}\n` : `Live view started in the background (process ${pid}). It stops by itself when the scan ends.\n${page}\n`);
     } else if (command === 'dashboard') {
       const { page, state } = await dashboardScan({ ...options, log: (line) => process.stderr.write(`${line}\n`) });
       process.stdout.write(json ? `${JSON.stringify(state, null, 2)}\n` : `${page}\n`);
