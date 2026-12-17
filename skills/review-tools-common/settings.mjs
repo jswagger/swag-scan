@@ -16,6 +16,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { isWriteFailure, settingsWriteMessage } from './write-errors.mjs';
 
 export const SETTING_KEYS = ['ticketSourcePath', 'targetBranch', 'liveDashboard', 'autoFix', 'maxFileLines'];
 
@@ -32,6 +33,17 @@ export const AUTO_BRANCH = 'auto';
 
 /** A setting the user gave that cannot be used. The message is shown as is. */
 export class SettingsError extends Error {}
+
+/** Writes the settings file. A write that cannot happen (a sandbox, a read-only home, a file in the way) says so plainly. */
+function writeSettingsFile(path, next) {
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `${JSON.stringify(next, null, 2)}\n`);
+  } catch (error) {
+    if (isWriteFailure(error)) throw new SettingsError(settingsWriteMessage(error, path));
+    throw error;
+  }
+}
 
 export function settingsPath(env = process.env, home = homedir()) {
   return env.SWAG_SCAN_SETTINGS ? resolve(env.SWAG_SCAN_SETTINGS) : join(home, '.swag-scan', 'settings.json');
@@ -124,8 +136,7 @@ export function saveRepoBranch(repo, branch, env = process.env, home = homedir()
   else map[repoKey(repo)] = parseSetting('targetBranch', branch);
   const next = { ...raw, repoTargetBranches: map };
   if (!Object.keys(map).length) delete next.repoTargetBranches;
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(next, null, 2)}\n`);
+  writeSettingsFile(path, next);
   return loadSettings(env, home);
 }
 
@@ -146,8 +157,7 @@ export function saveSettings(updates, env = process.env, home = homedir()) {
       if (folder && !existsSync(folder)) notes.push(`The folder ${next[key]} does not exist yet. Create it before you run Swag Scan on a ticket.`);
     }
   }
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, `${JSON.stringify(next, null, 2)}\n`);
+  writeSettingsFile(path, next);
   return { ...loadSettings(env, home), notes };
 }
 
