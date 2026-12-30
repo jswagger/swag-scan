@@ -2,6 +2,16 @@
 
 Swag Scan follows [semantic versioning](https://semver.org). It is in beta, so it stays below 1.0.0: a new feature or a change that renames or removes something raises the minor number (0.1.0 to 0.2.0), and a fix, docs or chore change raises the patch number (0.1.0 to 0.1.1). The version lives in `.claude-plugin/plugin.json`, and every pull request raises it and adds an entry here, newest first.
 
+## 0.15.1 - SS-127
+
+Preparation for the Anthropic plugin directory. Nothing about what a scan finds changes.
+
+- **Listing fields.** `plugin.json` now has `documentationUrl`, `supportUrl` (GitHub issues) and `privacyPolicyUrl`, which points at a new short Privacy section in `docs/TRANSPARENCY.md`. It also declares `"network": { "hosts": [] }`, because Swag Scan makes no network calls. Claude Code older than 2.1.328 ignores that line.
+- **Plain errors when a write is blocked.** `/swag-scan:config` and `swag-scan config set` now say what could not be saved and how to get around it (allow `~/.swag-scan` in Claude Code's sandbox, or set `SWAG_SCAN_SETTINGS` to a file inside your project), instead of a raw `ENOTDIR` or `EPERM`. `swag-scan report` and `swag-scan dashboard` say "Swag Scan could not finish: it could not write ..." with a next step. `/swag-scan:run` is unchanged and still needs no saved settings.
+- **Troubleshooting note in the README** for Claude Code's sandbox: what it blocks (the settings file, a browser launch), where the live view path is always printed, and the setting that fixes each. The README now also lists the two things that happen on their own (the live view opening, and the two progress hooks).
+- **`swag-scan dashboard --detach`** now prints the watcher's process id, so it can be stopped by hand.
+- **Not decided yet.** README images (HTML `<img>` tags, which the directory may hold for review), the `bin/` folder (Claude Code only), `.gitattributes`, and a support contact email are waiting on the directory portal's Validate report and on Jeremy.
+
 ## 0.15.0 - SS-142
 
 Quick fixes from the first side-by-side comparison, plus a check for what a deletion leaves behind.

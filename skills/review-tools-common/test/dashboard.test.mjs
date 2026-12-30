@@ -299,3 +299,20 @@ test('dashboard --detach says plainly when it is not in a git repository', (cont
   assert.equal(result.status, 1);
   assert.match(result.stderr, /is not a git repository/);
 });
+
+test('dashboard --detach always prints where the live view page is, so a blocked browser launch is never a dead end (SS-127)', async (context) => {
+  const repo = mkdtempSync(join(tmpdir(), 'swag-detach-path-'));
+  execFileSync('git', ['init', '-q'], { cwd: repo });
+  let pid;
+  context.after(() => {
+    rmSync(repo, { recursive: true, force: true });
+    try { if (pid) process.kill(pid); } catch { /* it may already have stopped */ }
+  });
+  const cli = fileURLToPath(new URL('../swag-scan.mjs', import.meta.url));
+  const result = spawnSync(process.execPath, [cli, 'dashboard', '--detach', '--repo', repo], { encoding: 'utf8', timeout: 20000 });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /\.swag-scan[\\/]dashboard\.html/);
+  assert.ok(result.stdout.trim().split('\n').at(-1).endsWith('dashboard.html'));
+  pid = Number(/process (\d+)/.exec(result.stdout)?.[1]);
+  assert.ok(pid > 0, 'the process id is printed so the watcher can be stopped');
+});
